@@ -327,17 +327,6 @@ pub enum BinaryOp {
     JsonExtract,
 }
 
-/// Calls `f` on every query nested anywhere inside `expr`.
-pub fn visit_expr_queries<'a>(expr: &'a Expr, f: &mut dyn FnMut(&'a Query)) {
-    walk_expr(expr, &mut |e| match &e.kind {
-        ExprKind::InSubquery { query, .. }
-        | ExprKind::Quantified { query, .. }
-        | ExprKind::Exists { query, .. }
-        | ExprKind::Subquery(query) => f(query),
-        _ => {}
-    });
-}
-
 /// Calls `f` on `expr` and every expression inside it, outside nested queries.
 pub fn walk_expr<'a>(expr: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     f(expr);
@@ -397,4 +386,123 @@ pub fn walk_expr<'a>(expr: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
         ExprKind::InSubquery { expr, .. } | ExprKind::Quantified { expr, .. } => walk_expr(expr, f),
         _ => {}
     }
+}
+
+/// Where a query appears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QueryContext {
+    /// The query is the operand of `EXISTS`, so its select list is ignored.
+    pub in_exists: bool,
+}
+
+/// Calls `f` on every query in `stmt`: the statement's own query, derived
+/// tables, subqueries in expressions and INSERT sources. Each query is
+/// visited once; the selects of its set operations belong to it.
+pub fn for_each_query<'a>(stmt: &'a Statement, f: &mut dyn FnMut(&'a Query, QueryContext)) {
+    let top = QueryContext { in_exists: false };
+    match &stmt.kind {
+        StatementKind::Query(q) => visit_query(q, top, f),
+        StatementKind::Insert(i) => {
+            match &i.source {
+                InsertSource::Query(q) => visit_query(q, top, f),
+                InsertSource::Values(rows) => rows.iter().flatten().for_each(|e| visit_expr(e, f)),
+                InsertSource::Set(a) => a.iter().for_each(|a| visit_expr(&a.value, f)),
+                InsertSource::DefaultValues | InsertSource::Unsupported => {}
+            }
+            i.on_duplicate_update
+                .iter()
+                .for_each(|a| visit_expr(&a.value, f));
+        }
+        StatementKind::Update(u) => {
+            u.tables.iter().for_each(|t| visit_table(t, f));
+            u.assignments.iter().for_each(|a| visit_expr(&a.value, f));
+            u.selection.iter().for_each(|e| visit_expr(e, f));
+            u.order_by.iter().for_each(|o| visit_expr(&o.expr, f));
+            visit_limit(u.limit.as_ref(), f);
+        }
+        StatementKind::Delete(d) => {
+            d.from.iter().for_each(|t| visit_table(t, f));
+            d.selection.iter().for_each(|e| visit_expr(e, f));
+            visit_limit(d.limit.as_ref(), f);
+        }
+    }
+}
+
+/// The selects that make up `query`'s body, without nested queries.
+pub fn query_selects(query: &Query) -> Vec<&Select> {
+    fn walk<'a>(body: &'a SetExpr, out: &mut Vec<&'a Select>) {
+        match body {
+            SetExpr::Select(s) => out.push(s),
+            SetExpr::Query(_) => {}
+            SetExpr::SetOperation { left, right, .. } => {
+                walk(left, out);
+                walk(right, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&query.body, &mut out);
+    out
+}
+
+fn visit_query<'a>(q: &'a Query, ctx: QueryContext, f: &mut dyn FnMut(&'a Query, QueryContext)) {
+    f(q, ctx);
+    fn body<'a>(b: &'a SetExpr, f: &mut dyn FnMut(&'a Query, QueryContext)) {
+        match b {
+            SetExpr::Select(s) => {
+                for item in &s.items {
+                    if let SelectItem::Expr { expr, .. } = item {
+                        visit_expr(expr, f);
+                    }
+                }
+                s.from.iter().for_each(|t| visit_table(t, f));
+                for e in [&s.selection, &s.start_with, &s.connect_by, &s.having]
+                    .into_iter()
+                    .flatten()
+                {
+                    visit_expr(e, f);
+                }
+                s.group_by.iter().for_each(|e| visit_expr(e, f));
+            }
+            SetExpr::Query(q) => visit_query(q, QueryContext { in_exists: false }, f),
+            SetExpr::SetOperation { left, right, .. } => {
+                body(left, f);
+                body(right, f);
+            }
+        }
+    }
+    body(&q.body, f);
+    q.order_by.iter().for_each(|o| visit_expr(&o.expr, f));
+    visit_limit(q.limit.as_ref(), f);
+}
+
+fn visit_limit<'a>(limit: Option<&'a Limit>, f: &mut dyn FnMut(&'a Query, QueryContext)) {
+    if let Some(l) = limit {
+        l.offset.iter().for_each(|e| visit_expr(e, f));
+        visit_expr(&l.count, f);
+    }
+}
+
+fn visit_table<'a>(t: &'a TableRef, f: &mut dyn FnMut(&'a Query, QueryContext)) {
+    match t {
+        TableRef::Named { .. } => {}
+        TableRef::Derived { query, .. } => visit_query(query, QueryContext { in_exists: false }, f),
+        TableRef::Join {
+            left, right, on, ..
+        } => {
+            visit_table(left, f);
+            visit_table(right, f);
+            on.iter().for_each(|e| visit_expr(e, f));
+        }
+    }
+}
+
+fn visit_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Query, QueryContext)) {
+    walk_expr(e, &mut |e| match &e.kind {
+        ExprKind::Exists { query, .. } => visit_query(query, QueryContext { in_exists: true }, f),
+        ExprKind::InSubquery { query, .. }
+        | ExprKind::Quantified { query, .. }
+        | ExprKind::Subquery(query) => visit_query(query, QueryContext { in_exists: false }, f),
+        _ => {}
+    });
 }

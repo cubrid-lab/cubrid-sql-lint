@@ -10,4 +10,4 @@ Proposed invocation for design review: `cubrid-sql-lint check queries/ --format 
 
 Offline static analysis for CUBRID SQL files and Rust applications.
 
-[Requirements](PRD.md) · [Rules](docs/rules/README.md) · [Development sequence](ROADMAP.md) · [Compatibility](docs/SUPPORT_MATRIX.md) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Requirements](PRD.md) · [Rules](docs/rules/README.md) · [Configuration](docs/CONFIGURATION.md) · [Development sequence](ROADMAP.md) · [Compatibility](docs/SUPPORT_MATRIX.md) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)

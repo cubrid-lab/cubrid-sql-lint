@@ -22,3 +22,18 @@ Executed checks only. Targets without an entry are unverified.
 - Highest glibc symbol version: `GLIBC_2.34`; needed libraries: `libgcc_s.so.1`, `libc.so.6`.
 - Unpacked into an empty directory and run with `unshare -rn` (no network) and `PATH=/usr/bin:/bin` (no `cargo` or `rustc` found). The checksum verified, and `scripts/qualify.sh` reproduced every expected file with exit status 3.
 - Limitation: Rust stayed installed on the host's disk, so this is not a clean-host run. The workflow's container run covers that.
+
+### 2026-12-22, all six targets, CI
+
+- Workflow run [51062307399](https://github.com/cubrid-lab/cubrid-sql-lint/actions/runs/51062307399) of `Qualify binaries` on commit `07e55f4`, built with the stable toolchain on the runners in the [support matrix](../docs/SUPPORT_MATRIX.md). Every build, checksum verification and `scripts/qualify.sh` run passed.
+- Linux archives ran in `debian:bookworm-slim` (glibc 2.36) with `--network none` and no Rust installed. macOS and Windows archives ran with every Rust directory removed from PATH; Rust stayed on the runner disk and the network was not disabled.
+- Checksums from that run (CI builds are not bit-for-bit reproducible, so later runs differ):
+
+```text
+6ed1464e8959071d80e32d56d06a393ded008b7c409753fd67a37041dc8b8127  cubrid-sql-lint-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+2bae4a3a9fd0cc74c7a26e4894ffa04bc553b7a71b1a07218bacbd3e27cd2d14  cubrid-sql-lint-0.1.0-aarch64-unknown-linux-gnu.tar.gz
+8826f0c3206477d541ea733c5ec97c4b94e1a3ff1252b2beb139823781ffc1bf  cubrid-sql-lint-0.1.0-x86_64-apple-darwin.tar.gz
+2fa12ad7ec98b720623fd1a171df8f18db09e8693118268ab3a6c3b71600097e  cubrid-sql-lint-0.1.0-aarch64-apple-darwin.tar.gz
+f3bd6ad231b95115f5ed3180abb791afcce120a648b4dff7838bc8b3f5e9cb9b  cubrid-sql-lint-0.1.0-x86_64-pc-windows-msvc.zip
+a764c3aefd02ea41515be795a9dac2436070f6f373a4ffe412f530cc0d6c863c  cubrid-sql-lint-0.1.0-aarch64-pc-windows-msvc.zip
+```

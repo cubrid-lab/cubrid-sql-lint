@@ -1,0 +1,12 @@
+queries/crlf.sql:2:8: warning[CSL2001] SELECT * returns every column of the tables in FROM
+  help: List the columns the query needs, so a table change cannot silently change the result shape.
+queries/crlf.sql:3:1: error[CSL1001] DELETE without a WHERE clause removes every row of 고객; LIMIT only caps how many arbitrary rows are affected
+  help: Add a WHERE clause that selects the rows to remove. If removing every row is intended, state it with a condition such as WHERE 1 = 1, or use TRUNCATE in a reviewed migration.
+queries/nested/mixed.sql:1:1: error[CSL1001] UPDATE without a WHERE clause changes every row of accounts
+  help: Add a WHERE clause that selects the rows to change. If changing every row is intended, state it with a condition such as WHERE 1 = 1.
+queries/nested/mixed.sql:3:1: warning[CSL0002] a statement starting with MERGE is outside the analyzed SQL subset
+  help: Review this statement manually; the linter did not fully analyze it. docs/SQL_SUBSET.md lists what is analyzed.
+queries/nested/syntax.sql:1:14: error[CSL0001] expected an expression, found 'FROM'
+  help: Correct the SQL at this location; analysis of this statement stopped here.
+4 files checked: 3 errors, 2 warnings, 1 file not fully analyzed.
+Some statements are outside the analyzed SQL subset; review them by hand (see docs/SQL_SUBSET.md). Other findings are listed above.

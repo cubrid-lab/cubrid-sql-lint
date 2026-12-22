@@ -1,0 +1,133 @@
+# Builds per-target archives and runs them on the qualification inputs
+# without a Rust toolchain on PATH. Nothing is published; archives and the
+# qualification record are workflow artifacts.
+name: Qualify binaries
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/qualify.yml"
+      - "scripts/**"
+      - "qualification/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the stable toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          ext=""; case "${{ matrix.target }}" in *windows*) ext=".exe";; esac
+          scripts/package.sh ${{ matrix.target }} "target/${{ matrix.target }}/release/cubrid-sql-lint$ext" dist
+      - name: Record the C library baseline
+        if: contains(matrix.target, 'linux')
+        run: |
+          {
+            echo "### ${{ matrix.target }}"
+            echo "Highest glibc symbol version: $(objdump -T target/${{ matrix.target }}/release/cubrid-sql-lint | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+            echo "Needed libraries: $(readelf -d target/${{ matrix.target }}/release/cubrid-sql-lint | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ')"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/*
+
+  qualify:
+    name: qualify ${{ matrix.target }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-24.04, kind: container }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm, kind: container }
+          - { target: x86_64-apple-darwin, os: macos-15-intel, kind: path }
+          - { target: aarch64-apple-darwin, os: macos-15, kind: path }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025, kind: path }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm, kind: path }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist
+      - name: Verify the checksum and unpack
+        shell: bash
+        run: |
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum -c ./*.sha256; else shasum -a 256 -c ./*.sha256; fi
+          for a in ./*.tar.gz; do [ -e "$a" ] && tar -xzf "$a"; done
+          for a in ./*.zip; do [ -e "$a" ] && 7z x -bso0 "$a"; done
+          ls -R . | head -20
+      - name: Run in a clean Debian container without network
+        if: matrix.kind == 'container'
+        run: |
+          docker run --rm --network none -v "$PWD:/w" -w /w debian:bookworm-slim \
+            bash -c '! command -v cargo && ! command -v rustc && bash scripts/qualify.sh dist/cubrid-sql-lint-*/cubrid-sql-lint'
+      - name: Run with Rust removed from PATH
+        if: matrix.kind == 'path'
+        shell: bash
+        run: |
+          ext=""; case "${{ matrix.target }}" in *windows*) ext=".exe";; esac
+          bin=$(ls dist/cubrid-sql-lint-*/cubrid-sql-lint$ext)
+          # Drop every PATH entry that belongs to a Rust installation.
+          export PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -i -e cargo -e rustup | paste -sd: -)
+          ! command -v cargo && ! command -v rustc
+          bash scripts/qualify.sh "$bin"
+
+  record:
+    name: qualification record
+    needs: qualify
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: dist
+      - name: Write SHA256SUMS and the record
+        run: |
+          cd dist
+          cat ./*.sha256 | sort -k2 > SHA256SUMS
+          {
+            echo "## Qualification record"
+            echo
+            echo "Commit: $GITHUB_SHA"
+            echo "Qualify job result: ${{ needs.qualify.result }} (see each job for its target)"
+            echo
+            echo '```text'
+            cat SHA256SUMS
+            echo '```'
+          } | tee record.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualification-record
+          path: |
+            dist/SHA256SUMS
+            dist/record.md

@@ -26,36 +26,39 @@ The corpus assumes the server defaults `ansi_quotes=yes` (double quotes enclose 
 
 ## Options
 
-1. **sqlparser-rs 0.64.0** (Apache DataFusion), with its MySQL, Oracle or Generic dialect, or a custom dialect built on its tokenizer.
+1. **sqlparser-rs 0.64.0** (Apache DataFusion), with its MySQL, Oracle or Generic dialect, or a custom dialect (`CubridLike`) that reports itself as Snowflake through `Dialect::dialect()` so the shared tokenizer reads `//` as a comment, and accepts `"`, `[` and backtick identifier quotes.
 2. **A narrow, project-owned parser**: a hand-written lexer and recursive-descent parser for SELECT, INSERT, UPDATE and DELETE, which reports anything else as unsupported.
 
 ## Results for sqlparser-rs
 
 Full per-case output: [`research/parser-eval/RESULTS.md`](../../research/parser-eval/RESULTS.md), produced by [`research/parser-eval`](../../research/parser-eval), a stand-alone crate that never enters the shipped build.
 
-| Dialect | Correct | False rejects (valid) | False accepts (invalid) | Unsupported accepted silently | Unsupported rejected without a coverage signal |
-|---|---:|---:|---:|---:|---:|
-| MySql | 27 | 3 | 1 | 6 | 1 |
-| Oracle | 25 | 5 | 1 | 6 | 1 |
-| Generic | 26 | 3 | 2 | 6 | 1 |
+| Dialect | Correct | False rejects (valid) | Misparsed (valid) | False accepts (invalid) | Unsupported accepted silently | Unsupported rejected without a coverage signal |
+|---|---:|---:|---:|---:|---:|---:|
+| MySql | 25 | 3 | 2 | 1 | 6 | 1 |
+| Oracle | 25 | 5 | 0 | 1 | 6 | 1 |
+| Generic | 26 | 3 | 0 | 2 | 6 | 1 |
+| CubridLike (custom) | 28 | 2 | 0 | 1 | 5 | 2 |
+
+A valid case is *misparsed* when it parses into the wrong number of statements or reads double-quoted identifiers as string literals (MySql does this for `quote-double` and `quote-multibyte`).
 
 What the numbers mean for this project:
 
-- **False rejects come from CUBRID lexical rules.** `//` line comments fail in every dialect, and square-bracket identifiers fail in all three tested dialects. Oracle also rejects backtick identifiers, `UPDATE ... ORDER BY` and `DELETE a, b FROM ...`; MySql rejects `DELETE a_tbl WHERE ...` without FROM. A custom dialect can enable brackets (the MsSql dialect does), but comment syntax lives in the shared tokenizer, so `//` would need an upstream change or a fork.
+- **False rejects come from CUBRID lexical rules and DML forms.** `//` line comments and square-bracket identifiers fail in the three stock dialects. Oracle also rejects backtick identifiers, `UPDATE ... ORDER BY` and `DELETE a, b FROM ...`; MySql rejects `DELETE a_tbl WHERE ...` without FROM. The custom dialect fixes the lexical cases without forking: impersonating Snowflake enables `//` comments, and the identifier hook enables brackets. It still rejects `UPDATE ... ORDER BY` and `DELETE a_tbl WHERE ...`, and it inherits every other Snowflake-specific behavior keyed on the dialect identity, which would have to be audited release by release.
 - **False accepts:** `[hello.world]` is accepted everywhere, although the manual forbids dots in enclosed identifiers; Generic also accepts a trailing comma in a select list.
-- **No coverage signal.** CREATE, MERGE, analytic functions, CTEs, dblink tables (`a_tbl@srv1`) and `SELECT ... INTO :x` all parse. The parser cannot say "this is outside what we verified", so the linter would have to allow-list AST variants across a large, fast-changing AST. Collection literals are rejected as syntax errors, which would report valid CUBRID as broken.
+- **No coverage signal.** CREATE, MERGE, analytic functions, CTEs, dblink tables (`a_tbl@srv1`, stock dialects) and `SELECT ... INTO :x` all parse. The parser cannot say "this is outside what we verified", so the linter would have to allow-list AST variants across a large, fast-changing AST. Collection literals are rejected as syntax errors, which would report valid CUBRID as broken.
 - **Positions are points, not ranges.** Errors carry one line and column; AST spans are line and column pairs and are empty for some nodes. The linter needs half-open byte ranges.
 
 ## Decision table
 
-"Required" is the outcome the 0.x subset must produce, with the exact half-open byte range for diagnostics. "sqlparser-rs" is the best of the three dialects. The project-owned parser is checked against every row by the test suite introduced with [#2](https://github.com/cubrid-lab/cubrid-sql-lint/issues/2); until that lands, the column states requirements, not results.
+"Required" is the outcome the 0.x subset must produce, with the exact half-open byte range for diagnostics. "sqlparser-rs" is the best of the three stock dialects; the custom dialect's differences are listed after the table. The project-owned parser is checked against every row by the test suite introduced with [#2](https://github.com/cubrid-lab/cubrid-sql-lint/issues/2); until that lands, the column states requirements, not results.
 
 | Case | Class | Required (byte range) | sqlparser-rs best dialect |
 |---|---|---|---|
-| `quote-double` | valid | full analysis | accepted |
+| `quote-double` | valid | full analysis | accepted (Oracle, Generic; MySql reads the identifiers as strings) |
 | `quote-bracket` | valid | full analysis | false reject |
 | `quote-backtick` | valid | full analysis | accepted (MySql, Generic) |
-| `quote-multibyte` | valid | full analysis | accepted |
+| `quote-multibyte` | valid | full analysis | accepted (Oracle, Generic; MySql reads the identifier as a string) |
 | `string-doubled-quote-semicolon` | valid | full analysis, one statement | accepted |
 | `string-typed-literals` | valid | full analysis | accepted |
 | `comment-dash` | valid | full analysis | accepted |
@@ -91,28 +94,30 @@ What the numbers mean for this project:
 | `unsupported-collection` | unsupported | incomplete coverage 7..16 `{1, 2, 3}` | syntax error |
 | `unsupported-select-into` | unsupported | incomplete coverage 9..16 `INTO :x` | silent accept |
 
+The custom dialect turns `quote-bracket` and `comment-double-slash` into correct accepts, rejects `unsupported-remote-table` as a syntax error instead of accepting it, and rejects `update-order-by` and `delete-no-from`.
+
 ## Comparison
 
 | | sqlparser-rs 0.64.0 | Project-owned parser |
 |---|---|---|
-| False rejects on this corpus | 3 to 5, all from CUBRID lexical rules | Must be 0; enforced by tests |
+| False rejects on this corpus | 3 to 5 with stock dialects; 2 with the custom dialect | Must be 0; enforced by tests |
 | False accepts on this corpus | 1 to 2 | Must be 0; enforced by tests |
 | Unsupported input | Accepted or rejected; no "incomplete" state | First-class incomplete coverage with a range |
 | Diagnostic positions | Line and column points | Half-open byte ranges, converted for display |
 | Size | About 77,000 lines of Rust in `src/` | A few thousand lines for the subset |
 | Maintenance cost | Frequent 0.x releases with AST changes; allow-listing must follow every release | Every new construct is written and tested here; grows with the subset |
 | License obligations | Apache-2.0; binaries must ship the license text and the NOTICE ("Apache DataFusion sqlparser-rs, Copyright 2024-2026 The Apache Software Foundation") | None beyond this project's MIT license |
-| CUBRID lexical rules | `//` comments need a tokenizer change or fork | Implemented directly |
+| CUBRID lexical rules | Reachable through a custom dialect that impersonates Snowflake, which also imports Snowflake's other dialect-specific behavior | Implemented directly |
 
 ## Recommendation
 
 Build the narrow, project-owned parser for the verified subset: SELECT (including hierarchical clauses and set operators), INSERT, single- and multi-table UPDATE, and all three DELETE forms. Every other statement or construct produces an incomplete-coverage diagnostic with its byte range, so it can never pass as fully analyzed.
 
-The deciding reasons are the missing coverage signal and the CUBRID lexical rules (`//` comments, bracket identifiers). Both are central to an offline linter that must not claim analysis it did not do, and neither is fixable with a dialect setting alone.
+The deciding reason is the missing coverage signal, which no dialect provides: CREATE, MERGE, CTEs, analytic functions and host-variable INTO parse as if analyzed in every configuration tested. The custom dialect shows the CUBRID lexical rules can be reached without a fork, but only by inheriting another dialect's identity, and it still rejects two documented DML forms and reports point positions.
 
 ## Fallback
 
-If the owned parser's maintenance cost outgrows its value (for example, when DDL or MERGE coverage is requested), re-run this corpus against the then-current sqlparser-rs with a custom dialect. Adopt it only if the corpus passes without false accepts and the project can add an allow-list that maps every unvetted AST variant to incomplete coverage. Ship the Apache-2.0 license and NOTICE with any binary that includes it.
+If the owned parser's maintenance cost outgrows its value (for example, when DDL or MERGE coverage is requested), re-run this corpus against the then-current sqlparser-rs, starting from the `CubridLike` dialect in `research/parser-eval`. Adopt it only if the corpus passes without false accepts and the project can add an allow-list that maps every unvetted AST variant to incomplete coverage. Ship the Apache-2.0 license and NOTICE with any binary that includes it.
 
 ## Ambiguities recorded for follow-up
 

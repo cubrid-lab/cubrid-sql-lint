@@ -4,7 +4,7 @@ The library takes source text and effective rule settings. The lexer and parser 
 
 ## Dependencies under evaluation
 
-Evaluate a span-preserving Rust SQL parser through the dialect decision. Gate adoption on corpus results, maintenance and applicable notices. No driver dependency. Evaluate clap for argument parsing and serde/serde_json for output. Choose versions and features after checking binary size, platform coverage, security advisories, licenses and MSRV. Keep the CLI boundary inside this repository.
+Evaluate a span-preserving Rust SQL parser through the dialect decision. Gate adoption on corpus results, maintenance and applicable notices. [ADR 0001](adr/0001-parser-selection.md) records the corpus run against sqlparser-rs and recommends a project-owned parser for the verified subset. No driver dependency. Evaluate clap for argument parsing and serde/serde_json for output. Choose versions and features after checking binary size, platform coverage, security advisories, licenses and MSRV. Keep the CLI boundary inside this repository.
 
 ## Failure contract
 

@@ -1,6 +1,6 @@
 # Proposed architecture
 
-The library takes source text and effective rule settings. The lexer and parser preserve byte ranges. Rules consume supported AST nodes only. Convert byte offsets into one-based Unicode-scalar columns for display, retain half-open byte ranges for integrations. CLI handles discovery, configuration and exit status. Cap recursion and input size with explicit diagnostics.
+The library takes source text and effective rule settings. The lexer and parser preserve byte ranges; [SQL_SUBSET.md](SQL_SUBSET.md) lists what is analyzed and what is reported as incomplete coverage. Rules consume supported AST nodes only. Convert byte offsets into one-based Unicode-scalar columns for display, retain half-open byte ranges for integrations. CLI handles discovery, configuration and exit status. Cap recursion and input size with explicit diagnostics.
 
 ## Dependencies under evaluation
 

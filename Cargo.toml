@@ -1,0 +1,19 @@
+[package]
+name = "cubrid-sql-lint"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Offline static analysis for CUBRID SQL"
+license = "MIT"
+repository = "https://github.com/cubrid-lab/cubrid-sql-lint"
+readme = "README.md"
+keywords = ["cubrid", "sql", "lint", "static-analysis"]
+categories = ["development-tools", "database"]
+publish = false
+exclude = ["research/", "corpus/", ".github/"]
+
+[dependencies]
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"

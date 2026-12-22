@@ -8,10 +8,12 @@
 
 pub mod ast;
 pub mod diagnostic;
+pub mod discover;
 pub mod lexer;
 pub mod lint;
 pub mod parser;
 pub mod position;
+pub mod report;
 pub mod rules;
 pub mod settings;
 
@@ -19,5 +21,6 @@ pub use diagnostic::{Category, Diagnostic, Severity, Span};
 pub use lint::{LintOutput, lint, lint_with};
 pub use parser::{ParseOutput, ParsedStatement, StatementStatus, parse};
 pub use position::{LineIndex, Position};
+pub use report::{Report, exit};
 pub use rules::{RULES, RuleInfo};
 pub use settings::{ConfigError, RuleLevel, Settings};

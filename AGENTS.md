@@ -1,6 +1,6 @@
 # Working on cubrid-sql-lint
 
-Read the PRD, roadmap and local contributor guide before changing behavior. This planning baseline contains documents only. Implementation starts under a separately authorized work item. Preserve the project boundary: EXPLAIN, autofix, SQL execution, IDE/LSP and WASM are deferred. Offline mode requires no driver.
+Read the PRD, roadmap and local contributor guide before changing behavior. Implementation follows the roadmap work items; check the [analyzed subset](docs/SQL_SUBSET.md) before changing parser behavior. Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` before opening a PR. Preserve the project boundary: EXPLAIN, autofix, SQL execution, IDE/LSP and WASM are deferred. Offline mode requires no driver.
 
 Use original fixtures based on versioned CUBRID documentation or observed disposable-instance behavior. Record source revision, privilege context and the smallest check covering the changed contract. Separate executed checks from expected outcomes. Keep compatibility statements within the evidence matrix.
 

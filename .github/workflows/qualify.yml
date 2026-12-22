@@ -125,6 +125,8 @@ jobs:
             cat SHA256SUMS
             echo '```'
           } | tee record.md >> "$GITHUB_STEP_SUMMARY"
+          # Annotations keep the checksums readable from the checks API.
+          while read -r sum file; do echo "::notice title=SHA-256 ${file}::${sum}"; done < SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: qualification-record

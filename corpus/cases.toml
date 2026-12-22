@@ -1,0 +1,322 @@
+# Original CUBRID SQL corpus for parser selection (issue #1).
+#
+# Every case was written for this project from the CUBRID 11.x English manual at
+# revision fe09d0426be26ab70bef8bc8bbeab4a6f9cb07ba. `source` names the manual
+# page under https://github.com/CUBRID/cubrid-manual/blob/<revision>/en/ that
+# documents the construct. No statement was copied from another corpus.
+#
+# Fields
+#   id         stable case identifier
+#   class      valid | invalid | unsupported
+#                valid        CUBRID accepts it and the 0.x subset must analyze it fully
+#                invalid      CUBRID rejects it; the linter must report a syntax error
+#                unsupported  CUBRID accepts it, but the 0.x subset does not analyze it;
+#                             the linter must report incomplete coverage
+#   source     manual page that documents the construct
+#   sql        input text; one statement unless the case is about boundaries
+#   statements expected number of statements (defaults to 1)
+#   span       for invalid and unsupported cases, the exact text the diagnostic
+#              must cover; the byte range is its first occurrence in `sql`
+#              ("<eof>" means an empty range at the end of the input)
+#   note       what the case checks
+#
+# Execution status: these expectations come from the manual text. They have not
+# been run against a CUBRID server yet; see docs/adr/0001-parser-selection.md.
+
+# --- Quoting -----------------------------------------------------------------
+
+[[case]]
+id = "quote-double"
+class = "valid"
+source = "sql/identifier.rst"
+sql = '''SELECT "select", "low cost" FROM "@lowcost";'''
+note = "Double quotes enclose identifiers (ansi_quotes=yes, the server default)."
+
+[[case]]
+id = "quote-bracket"
+class = "valid"
+source = "sql/identifier.rst"
+sql = '''SELECT [position] FROM [order] WHERE [position] > 1;'''
+note = "Square brackets enclose reserved words used as identifiers."
+
+[[case]]
+id = "quote-backtick"
+class = "valid"
+source = "sql/identifier.rst"
+sql = '''SELECT `name` FROM `user`;'''
+note = "Backticks enclose identifiers."
+
+[[case]]
+id = "quote-multibyte"
+class = "valid"
+source = "sql/identifier.rst"
+sql = '''SELECT "이름" FROM 직원;'''
+note = "Identifiers are UTF-8; one Korean letter is three bytes."
+
+[[case]]
+id = "string-doubled-quote-semicolon"
+class = "valid"
+source = "sql/literal.rst"
+sql = '''SELECT 'You''re; welcome' FROM t;'''
+note = "A doubled quote stays inside the string; the semicolon inside it does not end the statement."
+
+[[case]]
+id = "string-typed-literals"
+class = "valid"
+source = "sql/literal.rst"
+sql = '''SELECT date'1974-12-31', X'a0', B'1010', 0xA0, 0b1010, N'abc' FROM t;'''
+note = "Date, bit string and national string literals."
+
+[[case]]
+id = "quote-bracket-dot"
+class = "invalid"
+source = "sql/identifier.rst"
+sql = '''SELECT [hello.world] FROM t;'''
+span = "[hello.world]"
+note = "Enclosed identifiers cannot contain dots."
+
+[[case]]
+id = "string-unterminated"
+class = "invalid"
+source = "sql/literal.rst"
+sql = '''SELECT 'abc FROM t;'''
+span = "'abc FROM t;"
+note = "An unterminated string runs to the end of the input; the diagnostic covers it."
+
+# --- Comments ----------------------------------------------------------------
+
+[[case]]
+id = "comment-dash"
+class = "valid"
+source = "sql/comment.rst"
+sql = '''
+SELECT a -- trailing; WHERE comment
+FROM t;'''
+note = "A -- comment hides a semicolon and the word WHERE."
+
+[[case]]
+id = "comment-double-slash"
+class = "valid"
+source = "sql/comment.rst"
+sql = '''
+// C++ style comment; still a comment
+SELECT a FROM t;'''
+note = "CUBRID treats // as a line comment."
+
+[[case]]
+id = "comment-block"
+class = "valid"
+source = "sql/comment.rst"
+sql = '''SELECT /* a; b */ a FROM t;'''
+note = "A block comment hides a semicolon."
+
+[[case]]
+id = "comment-block-unterminated"
+class = "invalid"
+source = "sql/comment.rst"
+sql = '''SELECT a /* never closed'''
+span = "/* never closed"
+note = "An unterminated block comment is a ranged error."
+
+# --- Hierarchical queries ----------------------------------------------------
+
+[[case]]
+id = "hq-start-connect"
+class = "valid"
+source = "sql/query/hq.rst"
+sql = '''SELECT id, mgrid, name FROM tree START WITH mgrid IS NULL CONNECT BY PRIOR id = mgrid ORDER BY id;'''
+note = "START WITH before CONNECT BY with PRIOR."
+
+[[case]]
+id = "hq-connect-start-nocycle"
+class = "valid"
+source = "sql/query/hq.rst"
+sql = '''SELECT id FROM tree CONNECT BY NOCYCLE PRIOR id = mgrid START WITH id = 1;'''
+note = "CONNECT BY NOCYCLE before START WITH."
+
+# --- Serial references -------------------------------------------------------
+
+[[case]]
+id = "serial-next-value"
+class = "valid"
+source = "sql/schema/serial_stmt.rst"
+sql = '''INSERT INTO athlete_idx VALUES (order_no.NEXT_VALUE, 'Park');'''
+note = "NEXT_VALUE pseudo column on a serial."
+
+[[case]]
+id = "serial-current-value"
+class = "valid"
+source = "sql/schema/serial_stmt.rst"
+sql = '''SELECT order_no.CURRENT_VALUE;'''
+note = "SELECT without FROM reading a serial."
+
+# --- Bounded and unbounded DML -----------------------------------------------
+
+[[case]]
+id = "update-where-limit"
+class = "valid"
+source = "sql/query/update.rst"
+sql = '''UPDATE t1 SET name = 'update', phone = '999-9999' WHERE name IS NULL LIMIT 3;'''
+note = "Single-table UPDATE with WHERE and LIMIT."
+
+[[case]]
+id = "update-order-by"
+class = "valid"
+source = "sql/query/update.rst"
+sql = '''UPDATE t1 SET id = id + 1 ORDER BY id;'''
+note = "UPDATE without WHERE; parses, and the safety rule must flag it."
+
+[[case]]
+id = "update-default-schema"
+class = "valid"
+source = "sql/query/update.rst"
+sql = '''UPDATE dba.t1 SET c = DEFAULT WHERE id = 1;'''
+note = "Schema-qualified table and DEFAULT value."
+
+[[case]]
+id = "update-join"
+class = "valid"
+source = "sql/query/update.rst"
+sql = '''UPDATE a_tbl a INNER JOIN b_tbl b ON a.id = b.id SET a.phone = b.phone WHERE b.id > 0;'''
+note = "Multi-table UPDATE."
+
+[[case]]
+id = "delete-where-limit"
+class = "valid"
+source = "sql/query/delete.rst"
+sql = '''DELETE FROM a_tbl WHERE phone IS NULL LIMIT 1;'''
+note = "DELETE with WHERE and LIMIT."
+
+[[case]]
+id = "delete-no-from"
+class = "valid"
+source = "sql/query/delete.rst"
+sql = '''DELETE a_tbl WHERE id = 1;'''
+note = "FROM is optional with one table."
+
+[[case]]
+id = "delete-multi-from"
+class = "valid"
+source = "sql/query/delete.rst"
+sql = '''DELETE a, b FROM a_tbl a INNER JOIN b_tbl b ON a.id = b.id WHERE a.id > 0;'''
+note = "Multi-table DELETE ... FROM."
+
+[[case]]
+id = "delete-multi-using"
+class = "valid"
+source = "sql/query/delete.rst"
+sql = '''DELETE FROM a, b USING a_tbl a, b_tbl b WHERE a.id = b.id;'''
+note = "Multi-table DELETE FROM ... USING."
+
+[[case]]
+id = "delete-subquery-where"
+class = "valid"
+source = "sql/query/delete.rst"
+sql = '''DELETE FROM t WHERE id IN (SELECT id FROM u WHERE flag = 1);'''
+note = "Subquery inside the WHERE clause."
+
+[[case]]
+id = "boundary-two-statements"
+class = "valid"
+source = "sql/literal.rst"
+sql = '''DELETE FROM t WHERE note = 'a;b'; UPDATE t SET x = 1 WHERE id = 2;'''
+statements = 2
+note = "Two statements; the literal semicolon is not a boundary."
+
+[[case]]
+id = "update-missing-set"
+class = "invalid"
+source = "sql/query/update.rst"
+sql = '''UPDATE t1 WHERE id = 1;'''
+span = "WHERE"
+note = "SET is required."
+
+[[case]]
+id = "update-missing-column"
+class = "invalid"
+source = "sql/query/update.rst"
+sql = '''UPDATE t1 SET = 1 WHERE id = 1;'''
+span = "="
+note = "A column name must precede '='."
+
+[[case]]
+id = "delete-dangling-operator"
+class = "invalid"
+source = "sql/query/delete.rst"
+sql = '''DELETE FROM t WHERE id = ;'''
+span = ";"
+note = "The comparison has no right operand; the diagnostic points at the terminator."
+
+[[case]]
+id = "select-unbalanced-paren"
+class = "invalid"
+source = "sql/query/select.rst"
+sql = '''SELECT (a + b FROM t;'''
+span = "FROM"
+note = "Missing ')'."
+
+[[case]]
+id = "select-trailing-comma"
+class = "invalid"
+source = "sql/query/select.rst"
+sql = '''SELECT a, FROM t;'''
+span = "FROM"
+note = "A select list cannot end with a comma."
+
+# --- Accepted by CUBRID but outside the 0.x subset ---------------------------
+
+[[case]]
+id = "unsupported-create"
+class = "unsupported"
+source = "sql/schema/table_stmt.rst"
+sql = '''CREATE TABLE t1 (id INT);'''
+span = "CREATE"
+note = "DDL is outside the subset."
+
+[[case]]
+id = "unsupported-merge"
+class = "unsupported"
+source = "sql/query/merge.rst"
+sql = '''MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN UPDATE SET t.v = s.v;'''
+span = "MERGE"
+note = "MERGE is DML but outside the subset; it must not pass as analyzed."
+
+[[case]]
+id = "unsupported-analytic"
+class = "unsupported"
+source = "sql/function/analysis_fn.rst"
+sql = '''SELECT a, ROW_NUMBER() OVER (ORDER BY a) FROM t;'''
+span = "OVER (ORDER BY a)"
+note = "Analytic window clauses are outside the subset."
+
+[[case]]
+id = "unsupported-remote-table"
+class = "unsupported"
+source = "sql/query/delete.rst"
+sql = '''DELETE FROM a_tbl@srv1 WHERE id = 1;'''
+span = "@srv1"
+note = "dblink remote tables are outside the subset."
+
+[[case]]
+id = "unsupported-cte"
+class = "unsupported"
+source = "sql/query/cte.rst"
+sql = '''WITH c AS (SELECT 1 AS n) SELECT n FROM c;'''
+span = "WITH"
+note = "Common table expressions are outside the subset."
+
+[[case]]
+id = "unsupported-collection"
+class = "unsupported"
+source = "sql/literal.rst"
+sql = '''SELECT {1, 2, 3} FROM t;'''
+span = "{1, 2, 3}"
+note = "Collection literals are outside the subset."
+
+[[case]]
+id = "unsupported-select-into"
+class = "unsupported"
+source = "sql/query/select.rst"
+sql = '''SELECT a INTO :x FROM t;'''
+span = "INTO :x"
+note = "SELECT ... INTO host variables is outside the subset."

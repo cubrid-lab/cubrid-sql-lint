@@ -1,0 +1,15 @@
+[package]
+name = "parser-eval"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Runs the parser-selection corpus against sqlparser-rs (issue #1). Not part of the shipped tool."
+license = "MIT"
+
+# Stand-alone workspace so the evaluation dependency never enters the main build.
+[workspace]
+
+[dependencies]
+sqlparser = { version = "=0.64.0", features = ["visitor"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"

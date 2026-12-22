@@ -4,6 +4,7 @@
 use crate::ast::Statement;
 use crate::diagnostic::{Category, Diagnostic, Severity, Span};
 
+mod select_star;
 mod unqualified_dml;
 
 /// Static description of a rule.
@@ -18,7 +19,7 @@ pub struct RuleInfo {
 }
 
 /// Every rule, in identifier order.
-pub const RULES: &[RuleInfo] = &[unqualified_dml::INFO];
+pub const RULES: &[RuleInfo] = &[unqualified_dml::INFO, select_star::INFO];
 
 /// Looks up a rule by its identifier, ignoring ASCII case.
 pub fn rule(id: &str) -> Option<&'static RuleInfo> {
@@ -49,4 +50,5 @@ impl Finding {
 /// Runs every rule on one parsed statement.
 pub(crate) fn check_statement(stmt: &Statement, source: &str, out: &mut Vec<Finding>) {
     unqualified_dml::check(stmt, source, out);
+    select_star::check(stmt, source, out);
 }

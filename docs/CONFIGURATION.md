@@ -8,7 +8,7 @@ Lowest to highest:
 
 1. Rule defaults from the [rule list](rules/README.md).
 2. The project configuration file.
-3. Explicit settings on the command line.
+3. Explicit settings on the command line: `--rule ID=LEVEL` and `--fail-on` (see [CLI.md](CLI.md)).
 
 Each layer changes only the rules and keys it names. Parser diagnostics (`CSL0001` to `CSL0003`) cannot be turned off, because they report what was not analyzed.
 

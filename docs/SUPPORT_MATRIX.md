@@ -18,7 +18,7 @@ Archives are named `cubrid-sql-lint-<version>-<target>.tar.gz` (Linux, macOS) or
 | Linux | x86_64-unknown-linux-gnu | ubuntu-22.04 | Debian bookworm-slim container, `--network none`, no Rust | Qualified locally on 2026-12-22 (see [record](../qualification/README.md)); workflow run pending |
 | Linux | aarch64-unknown-linux-gnu | ubuntu-22.04-arm | Same as above on ARM64 | Unverified; workflow run pending |
 | macOS | x86_64-apple-darwin | macos-15-intel | Rust removed from PATH; network not disabled | Unverified; workflow run pending |
-| macOS | aarch64-apple-darwin | macos-15 | Rust removed from PATH; network not disabled | Unverified; workflow run pending |
+| macOS | aarch64-apple-darwin | macos-latest | Rust removed from PATH; network not disabled | Unverified; workflow run pending |
 | Windows | x86_64-pc-windows-msvc | windows-2025 | Rust removed from PATH; network not disabled | Unverified; workflow run pending |
 | Windows | aarch64-pc-windows-msvc | windows-11-arm | Rust removed from PATH; network not disabled | Unverified; workflow run pending |
 

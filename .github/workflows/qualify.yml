@@ -88,17 +88,27 @@ jobs:
         if: matrix.kind == 'container'
         run: |
           docker run --rm --network none -v "$PWD:/w" -w /w debian:bookworm-slim \
-            bash -c '! command -v cargo && ! command -v rustc && bash scripts/qualify.sh dist/cubrid-sql-lint-*/cubrid-sql-lint'
+            bash -c 'QUALIFY_REQUIRE_NO_RUST=1 bash scripts/qualify.sh dist/cubrid-sql-lint-*/cubrid-sql-lint'
       - name: Run with Rust removed from PATH
         if: matrix.kind == 'path'
         shell: bash
         run: |
           ext=""; case "${{ matrix.target }}" in *windows*) ext=".exe";; esac
           bin=$(ls dist/cubrid-sql-lint-*/cubrid-sql-lint$ext)
-          # Drop every PATH entry that belongs to a Rust installation.
-          export PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -i -e cargo -e rustup | paste -sd: -)
-          ! command -v cargo && ! command -v rustc
-          bash scripts/qualify.sh "$bin"
+          # Drop every PATH directory that holds a Rust tool, whatever the
+          # directory is called (macOS runners link cargo into /usr/local/bin).
+          clean=""
+          IFS=: read -r -a dirs <<< "$PATH"
+          for d in "${dirs[@]}"; do
+            keep=1
+            for tool in cargo rustc rustup; do
+              if [ -e "$d/$tool" ] || [ -e "$d/$tool.exe" ]; then keep=0; fi
+            done
+            if [ "$keep" -eq 1 ]; then clean="${clean:+$clean:}$d"; fi
+          done
+          export PATH="$clean"
+          # qualify.sh exits 1 if cargo or rustc is still found.
+          QUALIFY_REQUIRE_NO_RUST=1 bash scripts/qualify.sh "$bin"
 
   record:
     name: qualification record

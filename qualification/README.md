@@ -9,7 +9,7 @@
 | `rules.txt` | `rules` |
 | `exit-code.txt` | The exit status of `check` (3: one file is not fully analyzed) |
 
-Run `scripts/qualify.sh BINARY` from any directory. It needs only bash and diff. After a deliberate output change, run `scripts/qualify.sh target/release/cubrid-sql-lint --update`; `tests/qualification.rs` fails until the files match the code.
+Run `scripts/qualify.sh BINARY` from any directory. It needs only bash and diff. With `QUALIFY_REQUIRE_NO_RUST=1` it exits 1 if `cargo` or `rustc` is on PATH; the workflow sets it on every target. After a deliberate output change, run `scripts/qualify.sh target/release/cubrid-sql-lint --update`; `tests/qualification.rs` fails until the files match the code.
 
 ## Record
 
@@ -26,7 +26,8 @@ Executed checks only. Targets without an entry are unverified.
 ### 2026-12-22, all six targets, CI
 
 - Workflow run [51062307399](https://github.com/cubrid-lab/cubrid-sql-lint/actions/runs/51062307399) of `Qualify binaries` on commit `07e55f4`, built with the stable toolchain on the runners in the [support matrix](../docs/SUPPORT_MATRIX.md). Every build, checksum verification and `scripts/qualify.sh` run passed.
-- Linux archives ran in `debian:bookworm-slim` (glibc 2.36) with `--network none` and no Rust installed. macOS and Windows archives ran with every Rust directory removed from PATH; Rust stayed on the runner disk and the network was not disabled.
+- Linux archives ran in `debian:bookworm-slim` (glibc 2.36) with `--network none` and no Rust installed. macOS and Windows archives ran with Rust directories removed from PATH; Rust stayed on the runner disk and the network was not disabled.
+- Correction: on `x86_64-apple-darwin` the runner links `cargo` into `/usr/local/bin`, which the PATH filter of that run did not remove, and its `! command -v` check does not stop a `bash -e` step. The job log shows `/usr/local/bin/cargo` and the script's note that Rust was on PATH, so that target ran with Rust on PATH and is not shown independent of Rust by this run. The other five logs show no Rust on PATH. The workflow now drops every PATH directory that holds `cargo`, `rustc` or `rustup` and fails if either is still found.
 - Checksums from that run (CI builds are not bit-for-bit reproducible, so later runs differ):
 
 ```text

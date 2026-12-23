@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs a packaged cubrid-sql-lint binary on the qualification inputs and
 # compares its output with the recorded expectations. Needs only bash and
-# diff; no Rust toolchain, database or network.
+# diff; no Rust toolchain, database or network. With QUALIFY_REQUIRE_NO_RUST=1
+# it fails when cargo or rustc is on PATH.
 #
 # Usage: scripts/qualify.sh path/to/cubrid-sql-lint[.exe] [--update]
 set -euo pipefail
@@ -18,6 +19,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 if command -v cargo >/dev/null 2>&1 || command -v rustc >/dev/null 2>&1; then
+  if [ "${QUALIFY_REQUIRE_NO_RUST:-0}" = 1 ]; then
+    echo "error: QUALIFY_REQUIRE_NO_RUST=1 but a Rust toolchain is on PATH ($(command -v cargo || command -v rustc))" >&2
+    exit 1
+  fi
   echo "note: a Rust toolchain is on PATH; this run does not show independence from Rust" >&2
 fi
 

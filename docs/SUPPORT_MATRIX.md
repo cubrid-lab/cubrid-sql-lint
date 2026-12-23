@@ -17,12 +17,12 @@ Archives are named `cubrid-sql-lint-<version>-<target>.tar.gz` (Linux, macOS) or
 |---|---|---|---|---|
 | Linux | x86_64-unknown-linux-gnu | ubuntu-22.04 | Debian bookworm-slim container, `--network none`, no Rust | Qualified locally on 2026-12-22 and in CI run 51062307399 |
 | Linux | aarch64-unknown-linux-gnu | ubuntu-22.04-arm | Same as above on ARM64 | Qualified in CI run 51062307399 (2026-12-22) |
-| macOS | x86_64-apple-darwin | macos-15-intel | Rust removed from PATH; network not disabled | Qualified in CI run 51062307399 (2026-12-22); Gatekeeper launch of a downloaded archive not yet checked |
-| macOS | aarch64-apple-darwin | macos-latest | Rust removed from PATH; network not disabled | Qualified in CI run 51062307399 (2026-12-22); Gatekeeper launch of a downloaded archive not yet checked |
-| Windows | x86_64-pc-windows-msvc | windows-2025 | Rust removed from PATH; network not disabled | Qualified in CI run 51062307399 (2026-12-22) |
-| Windows | aarch64-pc-windows-msvc | windows-11-arm | Rust removed from PATH; network not disabled | Qualified in CI run 51062307399 (2026-12-22) |
+| macOS | x86_64-apple-darwin | macos-15-intel | Every PATH directory holding Rust tools removed; network not disabled | Output matched in CI run 51062307399 (2026-12-22), but `/usr/local/bin/cargo` stayed on PATH, so running without Rust is unverified until a run with the corrected check passes; Gatekeeper launch of a downloaded archive not yet checked |
+| macOS | aarch64-apple-darwin | macos-latest | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51062307399 (2026-12-22); Gatekeeper launch of a downloaded archive not yet checked |
+| Windows | x86_64-pc-windows-msvc | windows-2025 | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51062307399 (2026-12-22) |
+| Windows | aarch64-pc-windows-msvc | windows-11-arm | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51062307399 (2026-12-22) |
 
-A target is advertised only after its workflow run passes and the run's archive names and `SHA256SUMS` are copied into the [qualification record](../qualification/README.md#record); run 51062307399's are recorded there. The record job also prints each checksum as a check annotation. On macOS and Windows the hosted runners keep Rust installed on disk; the run shows that the binary works without Rust on PATH, not on a host that never had Rust. Downloaded-archive launch (Gatekeeper quarantine) and the macOS deployment floor still need a manual check before macOS is advertised.
+A target is advertised only after its workflow run passes and the run's archive names and `SHA256SUMS` are copied into the [qualification record](../qualification/README.md#record); run 51062307399's are recorded there. The record job also prints each checksum as a check annotation. On macOS and Windows the hosted runners keep Rust installed on disk; for five targets the run shows that the binary works without Rust on PATH, not on a host that never had Rust. The x86_64-apple-darwin job of that run still had `cargo` on PATH (see the record's correction). Downloaded-archive launch (Gatekeeper quarantine) and the macOS deployment floor still need a manual check before macOS is advertised.
 
 The tool opens no network connections; it reads only the paths it is given and an optional configuration file.
 

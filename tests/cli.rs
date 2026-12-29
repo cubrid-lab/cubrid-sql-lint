@@ -101,6 +101,33 @@ fn symlink_cycles_are_not_followed_twice() {
     assert_eq!(paths(&json(&out)), ["q/a/alias.sql", "q/a/y.sql"]);
 }
 
+// A FIFO named on the command line must be reported as a failed input
+// (exit status 2) without being opened: opening one for reading would block
+// until a writer appears. Ordinary files named alongside it still run.
+#[cfg(unix)]
+#[test]
+fn a_named_fifo_is_a_failed_input_not_a_file_to_read() {
+    let t = TempDir::new("fifo");
+    t.write("clean.sql", "SELECT a FROM t WHERE id = 1;");
+    let fifo = t.0.join("pipe.sql");
+    let status = Command::new("mkfifo").arg(&fifo).status().unwrap();
+    assert!(status.success(), "mkfifo failed: {status}");
+    let out = run(
+        &t.0,
+        &["check", "pipe.sql", "clean.sql", "--format", "json"],
+    );
+    assert_eq!(code(&out), 2, "{}", stderr(&out));
+    assert!(stderr(&out).contains("pipe.sql"), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("not a regular file"),
+        "{}",
+        stderr(&out)
+    );
+    let doc = json(&out);
+    assert_eq!(doc["failures"][0]["path"], "pipe.sql");
+    assert_eq!(paths(&doc), ["clean.sql"]);
+}
+
 #[test]
 fn crlf_and_multibyte_columns_are_one_based_scalars() {
     let t = TempDir::new("columns");

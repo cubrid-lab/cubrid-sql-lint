@@ -142,6 +142,26 @@ fn crlf_and_multibyte_columns_are_one_based_scalars() {
 }
 
 #[test]
+fn utf8_bom_is_excluded_from_columns_but_included_in_byte_offsets() {
+    let t = TempDir::new("bom");
+    let sql = "\u{feff}SELECT '별', * FROM t;";
+    t.write("bom.sql", sql);
+
+    let out = run(&t.0, &["check", "bom.sql", "--format", "json"]);
+    let doc = json(&out);
+    let diagnostics = doc["files"][0]["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "CSL2001");
+
+    let span = &diagnostics[0]["span"];
+    assert_eq!(span["start"], serde_json::json!({"line": 1, "column": 13}));
+    assert_eq!(span["end"], serde_json::json!({"line": 1, "column": 14}));
+    let start = span["byte_start"].as_u64().unwrap() as usize;
+    let end = span["byte_end"].as_u64().unwrap() as usize;
+    assert_eq!(&sql.as_bytes()[start..end], b"*");
+}
+
+#[test]
 fn json_output_has_stable_fields() {
     let t = TempDir::new("json");
     t.write("a.sql", "DELETE FROM t");

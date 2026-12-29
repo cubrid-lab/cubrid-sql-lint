@@ -169,8 +169,27 @@ impl Settings {
         if let Some(f) = raw.fail_on {
             self.fail_on = parse_fail_on(f.get_ref()).map_err(|m| err(Some(f.span()), m))?;
         }
+        // Rule IDs match case-insensitively, so one file can name the same
+        // rule twice with different spellings (`CSL2001` and `csl2001`).
+        // Which level wins would depend on iteration order, so the second
+        // spelling is a configuration error naming both, instead of a
+        // silently chosen level. A single key in any case, and a later
+        // command-line override, behave exactly as before.
+        let mut seen: BTreeMap<&'static str, String> = BTreeMap::new();
         for (id, level) in raw.rules.unwrap_or_default() {
             let rule = lookup_rule(id.get_ref()).map_err(|m| err(Some(id.span()), m))?;
+            if let Some(first) = seen.get(rule.id) {
+                return Err(err(
+                    Some(id.span()),
+                    format!(
+                        "duplicate rule `{}`: `{first}` already sets {} in this file; \
+                         keep one spelling per rule",
+                        id.get_ref(),
+                        rule.id
+                    ),
+                ));
+            }
+            seen.insert(rule.id, id.get_ref().clone());
             let level =
                 parse_level(level.get_ref(), rule.id).map_err(|m| err(Some(level.span()), m))?;
             self.set_level(rule, level);
@@ -279,6 +298,34 @@ mod tests {
         assert!(e.message.contains("\"error\", \"warning\" or \"off\""));
         let e = apply("[rules]\nCSL2001 = 1\n").unwrap_err();
         assert_eq!(e.position.map(|p| p.line), Some(2));
+    }
+
+    #[test]
+    fn differently_cased_duplicate_rule_keys_are_an_error() {
+        // Both orders, and even when the two levels agree: the file must
+        // say each rule once, so the effective level never depends on
+        // which spelling is applied last.
+        for text in [
+            "[rules]\nCSL2001 = \"error\"\ncsl2001 = \"off\"\n",
+            "[rules]\ncsl2001 = \"off\"\nCSL2001 = \"error\"\n",
+            "[rules]\nCSL2001 = \"off\"\nCsl2001 = \"off\"\n",
+        ] {
+            let e = apply(text).unwrap_err();
+            assert!(e.message.contains("duplicate rule"), "{text}: {e}");
+            assert!(e.message.contains("CSL2001"), "{text}: {e}");
+            // The diagnostic points at one of the two spellings, whichever
+            // is visited second; both are named in the message.
+            assert!(
+                matches!(e.position.map(|p| p.line), Some(2 | 3)),
+                "{text}: {e}"
+            );
+        }
+        // One key in any case still works, and a command-line override may
+        // still replace the file's level for the same rule.
+        let mut s = apply("[rules]\ncsl2001 = \"error\"\n").unwrap();
+        assert_eq!(s.level("CSL2001"), Some(RuleLevel::Error));
+        s.apply_override("CSL2001=off").unwrap();
+        assert_eq!(s.level("CSL2001"), Some(RuleLevel::Off));
     }
 
     #[test]

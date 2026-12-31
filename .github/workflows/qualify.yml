@@ -122,6 +122,7 @@ jobs:
           merge-multiple: true
           path: dist
       - name: Write SHA256SUMS and the record
+        shell: bash
         run: |
           cd dist
           cat ./*.sha256 | sort -k2 > SHA256SUMS
@@ -143,3 +144,8 @@ jobs:
           path: |
             dist/SHA256SUMS
             dist/record.md
+      - name: Fail unless every target qualified
+        if: needs.qualify.result != 'success'
+        run: |
+          echo "::error::qualify result: ${{ needs.qualify.result }}"
+          exit 1

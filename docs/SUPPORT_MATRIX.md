@@ -15,9 +15,9 @@ Archives are named `cubrid-sql-lint-<version>-<target>.tar.gz` (Linux, macOS) or
 
 | OS | Target | Build runner | Qualification | Status |
 |---|---|---|---|---|
-| Linux | x86_64-unknown-linux-gnu | ubuntu-22.04 | Debian bookworm-slim container, `--network none`, no Rust | Qualified locally on 2026-12-22 and in CI run 51062307399 |
+| Linux | x86_64-unknown-linux-gnu | ubuntu-22.04 | Debian bookworm-slim container, `--network none`, no Rust | Qualified in CI run 51062307399 (2026-12-22); a local run the same day used no container and had Rust on disk |
 | Linux | aarch64-unknown-linux-gnu | ubuntu-22.04-arm | Same as above on ARM64 | Qualified in CI run 51062307399 (2026-12-22) |
-| macOS | x86_64-apple-darwin | macos-15-intel | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51401078531 (2026-12-25), the first run with the corrected PATH check; Gatekeeper launch of a downloaded archive not yet checked |
+| macOS | x86_64-apple-darwin | macos-15-intel | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51401078531 (2026-12-25), the first completed run with the corrected PATH check; Gatekeeper launch of a downloaded archive not yet checked |
 | macOS | aarch64-apple-darwin | macos-latest | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51062307399 (2026-12-22); Gatekeeper launch of a downloaded archive not yet checked |
 | Windows | x86_64-pc-windows-msvc | windows-2025 | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51062307399 (2026-12-22) on a runner with Visual Studio; required DLLs not recorded and clean host not checked |
 | Windows | aarch64-pc-windows-msvc | windows-11-arm | Every PATH directory holding Rust tools removed; network not disabled | Qualified in CI run 51062307399 (2026-12-22) on a runner with Visual Studio; required DLLs not recorded and clean host not checked |

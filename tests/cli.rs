@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use cubrid_sql_lint::RULES;
 use serde_json::Value;
 
 struct TempDir(PathBuf);
@@ -86,6 +87,41 @@ fn nested_directories_give_sorted_relative_paths() {
     );
 }
 
+#[test]
+fn current_directory_paths_have_no_leading_dot_slash() {
+    let t = TempDir::new("current-dir");
+    t.write("q/a.sql", "DELETE FROM t;");
+    // Traversing the current directory, with or without the slash, names
+    // the file the same way naming it with a leading ./ does.
+    for root in [".", "./"] {
+        let out = run(&t.0, &["check", "--no-config", "--format", "json", root]);
+        assert_eq!(code(&out), 1, "{}", stderr(&out));
+        assert_eq!(paths(&json(&out)), ["q/a.sql"], "root {root}");
+    }
+    let out = run(
+        &t.0,
+        &["check", "--no-config", "--format", "json", "./q/a.sql"],
+    );
+    assert_eq!(code(&out), 1, "{}", stderr(&out));
+    assert_eq!(paths(&json(&out)), ["q/a.sql"]);
+    // The same file reached by traversal and by name in one invocation is
+    // reported once, under the traversal name.
+    let out = run(
+        &t.0,
+        &["check", "--no-config", "--format", "json", ".", "./q/a.sql"],
+    );
+    assert_eq!(code(&out), 1, "{}", stderr(&out));
+    assert_eq!(paths(&json(&out)), ["q/a.sql"]);
+    // Text output starts with the same path.
+    let out = run(&t.0, &["check", "--no-config", "."]);
+    assert_eq!(code(&out), 1, "{}", stderr(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("q/a.sql:1:1:"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn symlink_cycles_are_not_followed_twice() {
@@ -99,6 +135,33 @@ fn symlink_cycles_are_not_followed_twice() {
     assert_eq!(code(&out), 0, "{}", stderr(&out));
     // q/a/alias.sql reaches q/b.sql first, so q/b.sql is not repeated.
     assert_eq!(paths(&json(&out)), ["q/a/alias.sql", "q/a/y.sql"]);
+}
+
+// A FIFO named on the command line must be reported as a failed input
+// (exit status 2) without being opened: opening one for reading would block
+// until a writer appears. Ordinary files named alongside it still run.
+#[cfg(unix)]
+#[test]
+fn a_named_fifo_is_a_failed_input_not_a_file_to_read() {
+    let t = TempDir::new("fifo");
+    t.write("clean.sql", "SELECT a FROM t WHERE id = 1;");
+    let fifo = t.0.join("pipe.sql");
+    let status = Command::new("mkfifo").arg(&fifo).status().unwrap();
+    assert!(status.success(), "mkfifo failed: {status}");
+    let out = run(
+        &t.0,
+        &["check", "pipe.sql", "clean.sql", "--format", "json"],
+    );
+    assert_eq!(code(&out), 2, "{}", stderr(&out));
+    assert!(stderr(&out).contains("pipe.sql"), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("not a regular file"),
+        "{}",
+        stderr(&out)
+    );
+    let doc = json(&out);
+    assert_eq!(doc["failures"][0]["path"], "pipe.sql");
+    assert_eq!(paths(&doc), ["clean.sql"]);
 }
 
 #[test]
@@ -142,6 +205,26 @@ fn crlf_and_multibyte_columns_are_one_based_scalars() {
 }
 
 #[test]
+fn utf8_bom_is_excluded_from_columns_but_included_in_byte_offsets() {
+    let t = TempDir::new("bom");
+    let sql = "\u{feff}SELECT '별', * FROM t;";
+    t.write("bom.sql", sql);
+
+    let out = run(&t.0, &["check", "bom.sql", "--format", "json"]);
+    let doc = json(&out);
+    let diagnostics = doc["files"][0]["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "CSL2001");
+
+    let span = &diagnostics[0]["span"];
+    assert_eq!(span["start"], serde_json::json!({"line": 1, "column": 13}));
+    assert_eq!(span["end"], serde_json::json!({"line": 1, "column": 14}));
+    let start = span["byte_start"].as_u64().unwrap() as usize;
+    let end = span["byte_end"].as_u64().unwrap() as usize;
+    assert_eq!(&sql.as_bytes()[start..end], b"*");
+}
+
+#[test]
 fn json_output_has_stable_fields() {
     let t = TempDir::new("json");
     t.write("a.sql", "DELETE FROM t");
@@ -161,6 +244,43 @@ fn json_output_has_stable_fields() {
     assert_eq!(d["rule"], "unqualified-dml");
     // The next action goes to standard error so standard output stays JSON.
     assert!(stderr(&out).contains("Fix the findings"));
+}
+
+#[test]
+fn next_step_for_syntax_errors_is_to_correct_the_sql() {
+    let t = TempDir::new("next-step");
+    t.write("syntax.sql", "SELECT a FROM;");
+    t.write("mixed.sql", "SELECT a FROM;\nDELETE FROM t;");
+    t.write("finding.sql", "DELETE FROM t;");
+    t.write("incomplete.sql", "CREATE TABLE t (id INT);");
+    let correct = "Correct the SQL syntax errors above";
+    let settings = "change rule levels and fail-on";
+    let coverage = "outside the analyzed SQL subset";
+    for (files, status, expected) in [
+        (&["syntax.sql"][..], 1, correct),
+        (&["mixed.sql"], 1, correct),
+        (&["syntax.sql", "finding.sql"], 1, correct),
+        (&["finding.sql"], 1, settings),
+        (&["syntax.sql", "incomplete.sql"], 3, coverage),
+        (
+            &["syntax.sql", "missing.sql"],
+            2,
+            "Fix the unreadable inputs",
+        ),
+    ] {
+        let text = run(&t.0, &[&["check", "--no-config"], files].concat());
+        assert_eq!(code(&text), status, "{files:?}");
+        let last = String::from_utf8_lossy(&text.stdout).into_owned();
+        let last = last.lines().last().unwrap().to_string();
+        assert!(last.contains(expected), "{files:?}: {last}");
+
+        let args = [&["check", "--no-config", "--format", "json"], files].concat();
+        let out = run(&t.0, &args);
+        assert_eq!(code(&out), status, "{files:?}");
+        assert_eq!(json(&out)["exit_code"], status, "{files:?}");
+        let last = stderr(&out).lines().last().unwrap().to_string();
+        assert!(last.contains(expected), "{files:?}: {last}");
+    }
 }
 
 #[test]
@@ -197,6 +317,26 @@ fn exit_statuses() {
     let doc = json(&out);
     assert_eq!(doc["failures"][0]["path"], "latin1.sql");
     assert_eq!(paths(&doc), ["clean.sql"]);
+}
+
+#[test]
+fn rules_lists_built_in_defaults_even_with_local_overrides() {
+    let t = TempDir::new("rules");
+    let plain = run(&t.0, &["rules"]);
+    t.write("cubrid-sql-lint.toml", "[rules]\nCSL2001 = \"off\"\n");
+    let configured = run(&t.0, &["rules"]);
+
+    for out in [&plain, &configured] {
+        assert_eq!(code(out), 0, "{}", stderr(out));
+        assert!(out.stderr.is_empty(), "{}", stderr(out));
+        let mut rows = std::str::from_utf8(&out.stdout).unwrap().lines();
+        for rule in RULES {
+            let row = rows.next().unwrap_or_else(|| panic!("missing {}", rule.id));
+            let fields: Vec<_> = row.split_whitespace().take(3).collect();
+            assert_eq!(fields, [rule.id, rule.name, rule.default_severity.as_str()]);
+        }
+        assert_eq!(rows.next(), None);
+    }
 }
 
 #[test]

@@ -105,6 +105,13 @@ impl Report {
         }
     }
 
+    fn has_syntax_error(&self) -> bool {
+        self.files
+            .iter()
+            .flat_map(|f| &f.output.diagnostics)
+            .any(|d| d.category == Category::Syntax)
+    }
+
     /// One plain-text sentence on what to do next.
     pub fn next_action(&self, settings: &Settings) -> &'static str {
         match self.exit_code(settings) {
@@ -114,6 +121,9 @@ impl Report {
             exit::INCOMPLETE => {
                 "Some statements are outside the analyzed SQL subset; review them by hand \
                  (see docs/SQL_SUBSET.md). Other findings are listed above."
+            }
+            exit::FINDINGS if self.has_syntax_error() => {
+                "Correct the SQL syntax errors above; rule levels and fail-on cannot turn them off."
             }
             exit::FINDINGS => {
                 "Fix the findings above, or change rule levels and fail-on in cubrid-sql-lint.toml."

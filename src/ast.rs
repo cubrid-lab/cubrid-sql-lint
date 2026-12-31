@@ -447,7 +447,7 @@ pub fn query_selects(query: &Query) -> Vec<&Select> {
 
 fn visit_query<'a>(q: &'a Query, ctx: QueryContext, f: &mut dyn FnMut(&'a Query, QueryContext)) {
     f(q, ctx);
-    fn body<'a>(b: &'a SetExpr, f: &mut dyn FnMut(&'a Query, QueryContext)) {
+    fn body<'a>(b: &'a SetExpr, ctx: QueryContext, f: &mut dyn FnMut(&'a Query, QueryContext)) {
         match b {
             SetExpr::Select(s) => {
                 for item in &s.items {
@@ -464,14 +464,14 @@ fn visit_query<'a>(q: &'a Query, ctx: QueryContext, f: &mut dyn FnMut(&'a Query,
                 }
                 s.group_by.iter().for_each(|e| visit_expr(e, f));
             }
-            SetExpr::Query(q) => visit_query(q, QueryContext { in_exists: false }, f),
+            SetExpr::Query(q) => visit_query(q, ctx, f),
             SetExpr::SetOperation { left, right, .. } => {
-                body(left, f);
-                body(right, f);
+                body(left, ctx, f);
+                body(right, ctx, f);
             }
         }
     }
-    body(&q.body, f);
+    body(&q.body, ctx, f);
     q.order_by.iter().for_each(|o| visit_expr(&o.expr, f));
     visit_limit(q.limit.as_ref(), f);
 }

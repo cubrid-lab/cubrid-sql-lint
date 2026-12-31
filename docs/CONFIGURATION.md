@@ -14,7 +14,7 @@ Each layer changes only the rules and keys it names. Parser diagnostics (`CSL000
 
 ## Configuration file
 
-The file is TOML. Rule identifiers are case-insensitive; keys and values are not.
+The file is TOML. Rule identifiers are case-insensitive; keys and values are not. Each rule may appear once: `CSL2001` and `csl2001` in the same file are an error, even with the same level.
 
 ```toml
 # cubrid-sql-lint.toml
@@ -32,7 +32,7 @@ CSL2001 = "off"
 
 ## Errors
 
-An unknown key, an unknown rule identifier or an invalid value stops the run before any file is analyzed. The message names the file, the one-based line and column, and what to write instead:
+An unknown key, an unknown rule identifier, a rule in two spellings or an invalid value stops the run before any file is analyzed. The message names the file, the one-based line and column, and what to write instead:
 
 ```text
 cubrid-sql-lint.toml:3:1: unknown rule `CSL9999`; known rules: CSL1001, CSL2001

@@ -1,6 +1,9 @@
 //! Finds the files to analyze.
 //!
 //! - A file named on the command line is analyzed whatever its extension.
+//!   A named path that is neither a regular file nor a directory (a FIFO,
+//!   device or socket, for example) is reported as a failed input instead
+//!   of being opened, so the linter never blocks reading a special file.
 //! - A directory is searched recursively for files whose extension is `sql`
 //!   in any letter case.
 //! - Entries are visited in byte order of their names, so output order does
@@ -54,7 +57,12 @@ fn display_of(path: &Path) -> String {
 }
 
 fn join(display: &str, name: &str) -> String {
-    if display.ends_with('/') {
+    // The current directory itself contributes no prefix: children of `.`
+    // or `./` are reported as `q/a.sql`, the same name a named
+    // `./q/a.sql` gets from `display_of`, never `./q/a.sql`.
+    if display == "." || display == "./" {
+        name.to_string()
+    } else if display.ends_with('/') {
         format!("{display}{name}")
     } else {
         format!("{display}/{name}")
@@ -131,7 +139,13 @@ pub fn discover(paths: &[PathBuf]) -> (Vec<SourceFile>, Vec<Failure>) {
         let display = display_of(path);
         match fs::metadata(path) {
             Ok(m) if m.is_dir() => w.walk_dir(&display, path),
-            Ok(_) => w.add_file(display, path.clone()),
+            // `fs::metadata` follows links, so a link to a regular file is
+            // accepted here exactly as before.
+            Ok(m) if m.is_file() => w.add_file(display, path.clone()),
+            Ok(_) => w.fail(
+                &display,
+                "not a regular file or directory; special files are not analyzed",
+            ),
             Err(e) => w.fail(&display, format!("cannot read path: {e}")),
         }
     }

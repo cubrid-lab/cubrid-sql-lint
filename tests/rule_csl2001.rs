@@ -38,6 +38,15 @@ fn exists_subqueries_are_exempt() {
             .is_empty()
     );
     assert!(wildcard_spans("DELETE FROM t WHERE NOT EXISTS (SELECT * FROM u)").is_empty());
+    assert!(wildcard_spans("SELECT a FROM t WHERE EXISTS ((SELECT * FROM u))").is_empty());
+    assert!(
+        wildcard_spans("SELECT a FROM t WHERE EXISTS ((SELECT * FROM u) UNION (SELECT * FROM v))")
+            .is_empty()
+    );
+    assert_eq!(
+        wildcard_spans("SELECT a FROM t WHERE EXISTS (SELECT 1 FROM (SELECT * FROM u) x)"),
+        ["*"]
+    );
 }
 
 #[test]
@@ -50,6 +59,10 @@ fn nested_queries_are_checked() {
     assert_eq!(wildcard_spans("INSERT INTO t SELECT * FROM u"), ["*"]);
     assert_eq!(
         wildcard_spans("SELECT * FROM t UNION SELECT * FROM u"),
+        ["*", "*"]
+    );
+    assert_eq!(
+        wildcard_spans("(SELECT * FROM t) UNION (SELECT * FROM u)"),
         ["*", "*"]
     );
     assert_eq!(

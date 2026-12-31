@@ -247,6 +247,43 @@ fn json_output_has_stable_fields() {
 }
 
 #[test]
+fn next_step_for_syntax_errors_is_to_correct_the_sql() {
+    let t = TempDir::new("next-step");
+    t.write("syntax.sql", "SELECT a FROM;");
+    t.write("mixed.sql", "SELECT a FROM;\nDELETE FROM t;");
+    t.write("finding.sql", "DELETE FROM t;");
+    t.write("incomplete.sql", "CREATE TABLE t (id INT);");
+    let correct = "Correct the SQL syntax errors above";
+    let settings = "change rule levels and fail-on";
+    let coverage = "outside the analyzed SQL subset";
+    for (files, status, expected) in [
+        (&["syntax.sql"][..], 1, correct),
+        (&["mixed.sql"], 1, correct),
+        (&["syntax.sql", "finding.sql"], 1, correct),
+        (&["finding.sql"], 1, settings),
+        (&["syntax.sql", "incomplete.sql"], 3, coverage),
+        (
+            &["syntax.sql", "missing.sql"],
+            2,
+            "Fix the unreadable inputs",
+        ),
+    ] {
+        let text = run(&t.0, &[&["check", "--no-config"], files].concat());
+        assert_eq!(code(&text), status, "{files:?}");
+        let last = String::from_utf8_lossy(&text.stdout).into_owned();
+        let last = last.lines().last().unwrap().to_string();
+        assert!(last.contains(expected), "{files:?}: {last}");
+
+        let args = [&["check", "--no-config", "--format", "json"], files].concat();
+        let out = run(&t.0, &args);
+        assert_eq!(code(&out), status, "{files:?}");
+        assert_eq!(json(&out)["exit_code"], status, "{files:?}");
+        let last = stderr(&out).lines().last().unwrap().to_string();
+        assert!(last.contains(expected), "{files:?}: {last}");
+    }
+}
+
+#[test]
 fn exit_statuses() {
     let t = TempDir::new("exit");
     t.write("clean.sql", "SELECT a FROM t WHERE id = 1;");

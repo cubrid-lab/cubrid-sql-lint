@@ -11,7 +11,7 @@ Status: pre-release. No binaries are published. Version support describes the [a
 
 ## Targets
 
-Archives are named `cubrid-sql-lint-<version>-<target>.tar.gz` (Linux, macOS) or `.zip` (Windows), each with a `.sha256` file. Each archive holds the executable, `LICENSE`, `THIRD_PARTY_NOTICES.md` and `README.md`. The [qualify workflow](../.github/workflows/qualify.yml) builds them, verifies the checksum, unpacks the archive and runs [scripts/qualify.sh](../scripts/qualify.sh), which must reproduce [qualification/expected](../qualification/expected) exactly.
+Archives are named `cubrid-sql-lint-<version>-<target>.tar.gz` (Linux, macOS) or `.zip` (Windows), each with a `.sha256` file. Each archive holds the executable, `LICENSE`, `THIRD_PARTY_NOTICES.md` and `README.md`. The [qualify workflow](../.github/workflows/qualify.yml) builds them, verifies the checksum, unpacks the archive and runs [scripts/qualify.sh](../scripts/qualify.sh), which must reproduce [qualification/expected](../qualification/expected) exactly. A pull request runs the tests and the qualification on Linux only. macOS and Windows run after a merge to `main`, on a `v*` tag and when the workflow is started by hand, so a problem there shows only after the merge.
 
 | OS | Target | Build runner | Qualification | Status |
 |---|---|---|---|---|

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use cubrid_sql_lint::RULES;
 use serde_json::Value;
 
 struct TempDir(PathBuf);
@@ -279,6 +280,26 @@ fn exit_statuses() {
     let doc = json(&out);
     assert_eq!(doc["failures"][0]["path"], "latin1.sql");
     assert_eq!(paths(&doc), ["clean.sql"]);
+}
+
+#[test]
+fn rules_lists_built_in_defaults_even_with_local_overrides() {
+    let t = TempDir::new("rules");
+    let plain = run(&t.0, &["rules"]);
+    t.write("cubrid-sql-lint.toml", "[rules]\nCSL2001 = \"off\"\n");
+    let configured = run(&t.0, &["rules"]);
+
+    for out in [&plain, &configured] {
+        assert_eq!(code(out), 0, "{}", stderr(out));
+        assert!(out.stderr.is_empty(), "{}", stderr(out));
+        let mut rows = std::str::from_utf8(&out.stdout).unwrap().lines();
+        for rule in RULES {
+            let row = rows.next().unwrap_or_else(|| panic!("missing {}", rule.id));
+            let fields: Vec<_> = row.split_whitespace().take(3).collect();
+            assert_eq!(fields, [rule.id, rule.name, rule.default_severity.as_str()]);
+        }
+        assert_eq!(rows.next(), None);
+    }
 }
 
 #[test]

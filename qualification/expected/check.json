@@ -1,0 +1,141 @@
+{
+  "format_version": 1,
+  "tool": {
+    "name": "cubrid-sql-lint",
+    "version": "0.1.0"
+  },
+  "exit_code": 3,
+  "summary": {
+    "files": 4,
+    "errors": 3,
+    "warnings": 2,
+    "incomplete_files": 1,
+    "failed_inputs": 0
+  },
+  "files": [
+    {
+      "path": "queries/clean.sql",
+      "coverage": "complete",
+      "diagnostics": []
+    },
+    {
+      "path": "queries/crlf.sql",
+      "coverage": "complete",
+      "diagnostics": [
+        {
+          "code": "CSL2001",
+          "rule": "select-star",
+          "category": "rule",
+          "severity": "warning",
+          "message": "SELECT * returns every column of the tables in FROM",
+          "remedy": "List the columns the query needs, so a table change cannot silently change the result shape.",
+          "span": {
+            "start": {
+              "line": 2,
+              "column": 8
+            },
+            "end": {
+              "line": 2,
+              "column": 9
+            },
+            "byte_start": 45,
+            "byte_end": 46
+          }
+        },
+        {
+          "code": "CSL1001",
+          "rule": "unqualified-dml",
+          "category": "rule",
+          "severity": "error",
+          "message": "DELETE without a WHERE clause removes every row of 고객; LIMIT only caps how many arbitrary rows are affected",
+          "remedy": "Add a WHERE clause that selects the rows to remove. If removing every row is intended, state it with a condition such as WHERE 1 = 1, or use TRUNCATE in a reviewed migration.",
+          "span": {
+            "start": {
+              "line": 3,
+              "column": 1
+            },
+            "end": {
+              "line": 3,
+              "column": 15
+            },
+            "byte_start": 88,
+            "byte_end": 106
+          }
+        }
+      ]
+    },
+    {
+      "path": "queries/nested/mixed.sql",
+      "coverage": "incomplete",
+      "diagnostics": [
+        {
+          "code": "CSL1001",
+          "rule": "unqualified-dml",
+          "category": "rule",
+          "severity": "error",
+          "message": "UPDATE without a WHERE clause changes every row of accounts",
+          "remedy": "Add a WHERE clause that selects the rows to change. If changing every row is intended, state it with a condition such as WHERE 1 = 1.",
+          "span": {
+            "start": {
+              "line": 1,
+              "column": 1
+            },
+            "end": {
+              "line": 1,
+              "column": 16
+            },
+            "byte_start": 0,
+            "byte_end": 15
+          }
+        },
+        {
+          "code": "CSL0002",
+          "rule": null,
+          "category": "coverage",
+          "severity": "warning",
+          "message": "a statement starting with MERGE is outside the analyzed SQL subset",
+          "remedy": "Review this statement manually; the linter did not fully analyze it. docs/SQL_SUBSET.md lists what is analyzed.",
+          "span": {
+            "start": {
+              "line": 3,
+              "column": 1
+            },
+            "end": {
+              "line": 3,
+              "column": 6
+            },
+            "byte_start": 56,
+            "byte_end": 61
+          }
+        }
+      ]
+    },
+    {
+      "path": "queries/nested/syntax.sql",
+      "coverage": "complete",
+      "diagnostics": [
+        {
+          "code": "CSL0001",
+          "rule": null,
+          "category": "syntax",
+          "severity": "error",
+          "message": "expected an expression, found 'FROM'",
+          "remedy": "Correct the SQL at this location; analysis of this statement stopped here.",
+          "span": {
+            "start": {
+              "line": 1,
+              "column": 14
+            },
+            "end": {
+              "line": 1,
+              "column": 18
+            },
+            "byte_start": 13,
+            "byte_end": 17
+          }
+        }
+      ]
+    }
+  ],
+  "failures": []
+}

@@ -14,7 +14,7 @@ cubrid-sql-lint check queries/ --format json   # machine-readable output
 cubrid-sql-lint rules                          # rule identifiers and defaults
 ```
 
-Exit status 0 means everything was analyzed and passed, 1 means findings, 2 means a usage, configuration or input failure, and 3 means some SQL is outside the [analyzed subset](docs/SQL_SUBSET.md). Applications can call `cubrid_sql_lint::lint_with` on in-memory SQL and map diagnostics back to source ranges. No released binaries or verified support targets exist yet.
+Exit status 0 means everything was analyzed and passed, 1 means findings, 2 means a usage, configuration or input failure, and 3 means some SQL is outside the [analyzed subset](docs/SQL_SUBSET.md). Applications can call `cubrid_sql_lint::lint_with` on in-memory SQL and map diagnostics back to source ranges. No released binaries exist yet; [Compatibility](docs/SUPPORT_MATRIX.md) lists the targets checked so far.
 
 Offline static analysis for CUBRID SQL files and Rust applications.
 

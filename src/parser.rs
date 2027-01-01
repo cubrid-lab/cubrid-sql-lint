@@ -265,10 +265,10 @@ const AFTER_SET_OPERAND: &[&str] = &[
 
 /// Words inside a function's parentheses that signal special argument syntax
 /// (`TRIM(BOTH ...)`, `EXTRACT(... FROM ...)`, `GROUP_CONCAT(... SEPARATOR ...)`).
+/// `IN` is special only in `POSITION(... IN ...)`; elsewhere it is the operator.
 const SPECIAL_ARG_WORDS: &[&str] = &[
     "FROM",
     "FOR",
-    "IN",
     "AS",
     "USING",
     "ORDER",
@@ -1591,7 +1591,7 @@ impl<'s, 't> Parser<'s, 't> {
             self.pos += 1;
             let value = self.expr_bp(prec::PREDICATE + 1)?;
             match self.peek() {
-                Some(t) if t.kind == TokenKind::Word => self.pos += 1,
+                Some(t) if t.kind == TokenKind::Word && !self.is_reserved(t) => self.pos += 1,
                 _ => return Err(self.expected("an interval unit")),
             }
             return Ok(Expr {
@@ -1689,7 +1689,7 @@ impl<'s, 't> Parser<'s, 't> {
                 let Some(close) = self.balanced_end(open, Sym::LParen, Sym::RParen) else {
                     return Err(err);
                 };
-                if err.category != Category::Syntax || !self.has_special_args(open, close) {
+                if err.category != Category::Syntax || !self.has_special_args(&name, open, close) {
                     return Err(err);
                 }
                 self.skip_balanced(Sym::LParen, Sym::RParen, "argument list")?;
@@ -1743,15 +1743,19 @@ impl<'s, 't> Parser<'s, 't> {
     }
 
     /// True if a keyword from [`SPECIAL_ARG_WORDS`] appears directly inside
-    /// the parentheses spanning token indexes `open..close`.
-    fn has_special_args(&self, open: usize, close: usize) -> bool {
+    /// the parentheses spanning token indexes `open..close`, or `IN` for
+    /// `POSITION`.
+    fn has_special_args(&self, name: &ObjectName, open: usize, close: usize) -> bool {
+        let position = name.span.text(self.src).eq_ignore_ascii_case("POSITION");
         let mut depth = 0usize;
         for t in &self.toks[open..close] {
             match t.kind {
                 TokenKind::Sym(Sym::LParen) => depth += 1,
                 TokenKind::Sym(Sym::RParen) => depth = depth.saturating_sub(1),
                 TokenKind::Word
-                    if depth == 1 && SPECIAL_ARG_WORDS.iter().any(|k| t.is_word(self.src, k)) =>
+                    if depth == 1
+                        && (SPECIAL_ARG_WORDS.iter().any(|k| t.is_word(self.src, k))
+                            || (position && t.is_word(self.src, "IN"))) =>
                 {
                     return true;
                 }
@@ -1871,6 +1875,7 @@ mod tests {
         analyzed(
             "SELECT * FROM t WHERE (a, b) IN (SELECT x, y FROM u) AND c = ANY (SELECT z FROM v)",
         );
+        analyzed("SELECT d + INTERVAL '1' DAY, d - INTERVAL '1:30' HOUR_MINUTE FROM t");
         analyzed("SELECT ADDDATE(d, INTERVAL 1 DAY), 'a' COLLATE utf8_bin, ? , :host FROM t");
         analyzed("SELECT t.int, dba.t.col FROM dba.t t WHERE t.c <=> NULL");
     }
@@ -1975,7 +1980,11 @@ mod tests {
         error_at("DELETE FROM a, b WHERE a.id = 1", "b");
         error_at("SELECT COUNT(a FROM t", "FROM");
         error_at("UPDATE t SET a = 1 WHERE b = 2 2", "2");
+        error_at("SELECT IF(a IN (1, 2) 1, 0) FROM t", "1");
+        error_at("SELECT SUM(CASE WHEN a IN (1, 2) THEN END) FROM t", "END");
         error_at("1 + 1", "1");
+        error_at("SELECT d + INTERVAL 1 FROM t", "FROM");
+        error_at("SELECT a FROM t WHERE a > INTERVAL 1 AND b = 2", "AND");
     }
 
     #[test]
@@ -1985,6 +1994,11 @@ mod tests {
             "TRIM(BOTH 'x' FROM a)",
         );
         unsupported_at("SELECT EXTRACT(YEAR FROM d) FROM t", "EXTRACT(YEAR FROM d)");
+        unsupported_at("SELECT POSITION('a' IN b) FROM t", "POSITION('a' IN b)");
+        unsupported_at(
+            "SELECT GROUP_CONCAT(a SEPARATOR ',') FROM t",
+            "GROUP_CONCAT(a SEPARATOR ',')",
+        );
         unsupported_at("SELECT * FROM t LEFT JOIN u USING (id)", "USING (id)");
         unsupported_at(
             "SELECT * FROM ALL parent EXCEPT child",

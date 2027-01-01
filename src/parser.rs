@@ -1281,8 +1281,8 @@ impl<'s, 't> Parser<'s, 't> {
 
     /// True if the current token opens a parenthesized query. `((SELECT ...)`
     /// can also start an expression or a list, so the token after the inner
-    /// group decides.
-    fn at_paren_query(&self) -> bool {
+    /// group decides. `allow_double` says if `((SELECT ...))` is a query.
+    fn at_paren_query(&self, allow_double: bool) -> bool {
         if !self.at_sym(Sym::LParen) {
             return false;
         }
@@ -1295,7 +1295,7 @@ impl<'s, 't> Parser<'s, 't> {
         self.balanced_end(self.pos + 1, Sym::LParen, Sym::RParen)
             .and_then(|end| self.toks.get(end))
             .is_none_or(|t| {
-                t.kind == TokenKind::Sym(Sym::RParen)
+                (allow_double && t.kind == TokenKind::Sym(Sym::RParen))
                     || AFTER_SET_OPERAND.iter().any(|k| t.is_word(self.src, k))
             })
     }
@@ -1367,7 +1367,8 @@ impl<'s, 't> Parser<'s, 't> {
                     set
                 });
             }
-            if self.at_paren_query() {
+            // `IN ((SELECT ...))` is a list with one scalar subquery.
+            if self.at_paren_query(false) {
                 let query = self.paren_query()?;
                 ExprKind::InSubquery {
                     expr: Box::new(left),
@@ -1486,7 +1487,7 @@ impl<'s, 't> Parser<'s, 't> {
             TokenKind::Number | TokenKind::String => return simple(self, ExprKind::Literal),
             TokenKind::Param => return simple(self, ExprKind::Param),
             TokenKind::Sym(Sym::LParen) => {
-                if self.at_paren_query() {
+                if self.at_paren_query(true) {
                     let query = self.paren_query()?;
                     return Ok(Expr {
                         kind: ExprKind::Subquery(Box::new(query)),
@@ -1908,6 +1909,7 @@ mod tests {
             }
         }
         assert!(selection("a IN (SELECT x FROM u)").contains("InSubquery"));
+        assert!(selection("a IN ((SELECT x FROM u))").contains("InList"));
         assert!(selection("a IN ((SELECT x FROM u), 2)").contains("InList"));
         assert!(selection("a IN ((SELECT x FROM u) + 1)").contains("InList"));
         assert!(selection("(a, b) IN ((1, 2), (3, 4))").contains("InList"));

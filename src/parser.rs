@@ -251,6 +251,18 @@ const CONTAINMENT_OPS: &[&str] = &[
     "SUPERSETEQ",
 ];
 
+/// Words that continue a query after a parenthesized operand.
+const AFTER_SET_OPERAND: &[&str] = &[
+    "UNION",
+    "INTERSECT",
+    "DIFFERENCE",
+    "EXCEPT",
+    "MINUS",
+    "ORDER",
+    "LIMIT",
+    "FOR",
+];
+
 /// Words inside a function's parentheses that signal special argument syntax
 /// (`TRIM(BOTH ...)`, `EXTRACT(... FROM ...)`, `GROUP_CONCAT(... SEPARATOR ...)`).
 /// `IN` is special only in `POSITION(... IN ...)`; elsewhere it is the operator.
@@ -398,12 +410,12 @@ impl<'s, 't> Parser<'s, 't> {
         self.unsupported.push(Diagnostic::unsupported(span, what));
     }
 
-    /// Skips a balanced group starting at the current open bracket and returns
-    /// the index of the token after the matching close, or `None` if the
-    /// group is not closed in this statement.
-    fn balanced_end(&self, open: Sym, close: Sym) -> Option<usize> {
+    /// Skips a balanced group starting at the open bracket at token index
+    /// `from` and returns the index of the token after the matching close, or
+    /// `None` if the group is not closed in this statement.
+    fn balanced_end(&self, from: usize, open: Sym, close: Sym) -> Option<usize> {
         let mut depth = 0usize;
-        for (i, t) in self.toks.iter().enumerate().skip(self.pos) {
+        for (i, t) in self.toks.iter().enumerate().skip(from) {
             if t.kind == TokenKind::Sym(open) {
                 depth += 1;
             } else if t.kind == TokenKind::Sym(close) {
@@ -417,7 +429,7 @@ impl<'s, 't> Parser<'s, 't> {
     }
 
     fn skip_balanced(&mut self, open: Sym, close: Sym, what: &str) -> PResult<()> {
-        match self.balanced_end(open, close) {
+        match self.balanced_end(self.pos, open, close) {
             Some(end) => {
                 self.pos = end;
                 Ok(())
@@ -1267,6 +1279,27 @@ impl<'s, 't> Parser<'s, 't> {
         }
     }
 
+    /// True if the current token opens a parenthesized query. `((SELECT ...)`
+    /// can also start an expression or a list, so the token after the inner
+    /// group decides. `allow_double` says if `((SELECT ...))` is a query.
+    fn at_paren_query(&self, allow_double: bool) -> bool {
+        if !self.at_sym(Sym::LParen) {
+            return false;
+        }
+        if self.word_at(1, "SELECT") {
+            return true;
+        }
+        if !(self.sym_at(1, Sym::LParen) && self.word_at(2, "SELECT")) {
+            return false;
+        }
+        self.balanced_end(self.pos + 1, Sym::LParen, Sym::RParen)
+            .and_then(|end| self.toks.get(end))
+            .is_none_or(|t| {
+                (allow_double && t.kind == TokenKind::Sym(Sym::RParen))
+                    || AFTER_SET_OPERAND.iter().any(|k| t.is_word(self.src, k))
+            })
+    }
+
     fn paren_query(&mut self) -> PResult<Query> {
         self.expect_sym(Sym::LParen, "'('")?;
         let q = self.query()?;
@@ -1334,7 +1367,8 @@ impl<'s, 't> Parser<'s, 't> {
                     set
                 });
             }
-            if self.at_sym(Sym::LParen) && self.word_at(1, "SELECT") {
+            // `IN ((SELECT ...))` is a list with one scalar subquery.
+            if self.at_paren_query(false) {
                 let query = self.paren_query()?;
                 ExprKind::InSubquery {
                     expr: Box::new(left),
@@ -1453,9 +1487,7 @@ impl<'s, 't> Parser<'s, 't> {
             TokenKind::Number | TokenKind::String => return simple(self, ExprKind::Literal),
             TokenKind::Param => return simple(self, ExprKind::Param),
             TokenKind::Sym(Sym::LParen) => {
-                if self.word_at(1, "SELECT")
-                    || (self.sym_at(1, Sym::LParen) && self.word_at(2, "SELECT"))
-                {
+                if self.at_paren_query(true) {
                     let query = self.paren_query()?;
                     return Ok(Expr {
                         kind: ExprKind::Subquery(Box::new(query)),
@@ -1654,7 +1686,7 @@ impl<'s, 't> Parser<'s, 't> {
                 // other failure is a real syntax error.
                 self.unsupported.truncate(mark);
                 self.pos = open;
-                let Some(close) = self.balanced_end(Sym::LParen, Sym::RParen) else {
+                let Some(close) = self.balanced_end(open, Sym::LParen, Sym::RParen) else {
                     return Err(err);
                 };
                 if err.category != Category::Syntax || !self.has_special_args(&name, open, close) {
@@ -1860,6 +1892,33 @@ mod tests {
         analyzed(
             "SELECT LEVEL, CONNECT_BY_ROOT name FROM tree START WITH id = 1 CONNECT BY PRIOR id = mgrid",
         );
+    }
+
+    #[test]
+    fn parenthesized_subquery_or_query() {
+        let selection = |condition: &str| {
+            let src = format!("SELECT a FROM t WHERE {condition}");
+            analyzed(&src);
+            format!("{:?}", parse(&src).statements[0])
+        };
+        analyzed("SELECT ((SELECT MAX(a) FROM t) + 1) FROM u");
+        analyzed("SELECT ((SELECT a FROM t)), ((SELECT a FROM t) UNION (SELECT b FROM u)) FROM v");
+        analyzed("SELECT ((SELECT a FROM t) ORDER BY a LIMIT 1) FROM u");
+        selection("((SELECT COUNT(*) FROM u) > 0)");
+        assert!(selection("((SELECT a FROM t), 1) = (1, 1)").contains("Tuple"));
+
+        for op in ["UNION", "INTERSECT", "DIFFERENCE", "EXCEPT", "MINUS"] {
+            for not in ["", "NOT "] {
+                let condition = format!("a {not}IN ((SELECT x FROM u) {op} (SELECT y FROM v))");
+                assert!(selection(&condition).contains("InSubquery"), "{condition}");
+            }
+        }
+        assert!(selection("a IN (SELECT x FROM u)").contains("InSubquery"));
+        assert!(selection("a IN ((SELECT x FROM u))").contains("InList"));
+        assert!(selection("a IN ((SELECT x FROM u), 2)").contains("InList"));
+        assert!(selection("a IN ((SELECT x FROM u) + 1)").contains("InList"));
+        assert!(selection("(a, b) IN ((1, 2), (3, 4))").contains("InList"));
+        error_at("SELECT ((SELECT a FROM t) b) FROM u", "b");
     }
 
     #[test]

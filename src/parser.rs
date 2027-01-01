@@ -1559,7 +1559,7 @@ impl<'s, 't> Parser<'s, 't> {
             self.pos += 1;
             let value = self.expr_bp(prec::PREDICATE + 1)?;
             match self.peek() {
-                Some(t) if t.kind == TokenKind::Word => self.pos += 1,
+                Some(t) if t.kind == TokenKind::Word && !self.is_reserved(t) => self.pos += 1,
                 _ => return Err(self.expected("an interval unit")),
             }
             return Ok(Expr {
@@ -1839,6 +1839,7 @@ mod tests {
         analyzed(
             "SELECT * FROM t WHERE (a, b) IN (SELECT x, y FROM u) AND c = ANY (SELECT z FROM v)",
         );
+        analyzed("SELECT d + INTERVAL '1' DAY, d - INTERVAL '1:30' HOUR_MINUTE FROM t");
         analyzed("SELECT ADDDATE(d, INTERVAL 1 DAY), 'a' COLLATE utf8_bin, ? , :host FROM t");
         analyzed("SELECT t.int, dba.t.col FROM dba.t t WHERE t.c <=> NULL");
     }
@@ -1917,6 +1918,8 @@ mod tests {
         error_at("SELECT COUNT(a FROM t", "FROM");
         error_at("UPDATE t SET a = 1 WHERE b = 2 2", "2");
         error_at("1 + 1", "1");
+        error_at("SELECT d + INTERVAL 1 FROM t", "FROM");
+        error_at("SELECT a FROM t WHERE a > INTERVAL 1 AND b = 2", "AND");
     }
 
     #[test]

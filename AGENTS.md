@@ -48,14 +48,14 @@ Run the statement with `make csql` and compare what CUBRID does with what the li
 
 ## Report problems you find along the way
 
-When you find a problem outside your current task, do not fix it in the same pull request, and do not leave it only in the chat. Reproduce it on a real CUBRID, then file an issue in the repository whose code or documentation must change.
+When you find a problem outside your current task, do not fix it in the same pull request, and do not leave it only in the chat. Reproduce it on a real CUBRID when the finding concerns database behavior, or reproduce a linter-only defect with an offline test, then file an issue in the repository whose code or documentation must change.
 
 1. **Ask once, before the first issue.** Ask the person you work with whether you may file the problems you find in this task as issues from their account. A yes covers the whole task. If they already asked you to file issues, do not ask again.
-2. **Reproduce it on a real server.** Use the commands in "Try it on a real CUBRID", and run the reproduction twice, each time from fresh tables of your own. A crash or a wrong position in the linter itself needs no server.
+2. **Reproduce it twice.** For database behavior, use the commands in "Try it on a real CUBRID", each time from fresh tables of your own. For a linter-only defect, such as a parser crash or a wrong diagnostic position, use a focused offline test; no server is needed.
 3. **Search for duplicates.** Look at open and closed issues and pull requests, including merged ones. If it is already open, show the person that link instead. If a fixed problem is back, file a new issue that links the old one.
-4. **File it and show the link.** Give a minimal reproduction, the expected and actual results, and the CUBRID, Rust and cubrid-sql-lint versions you used. Say that an AI agent found it and that it was reproduced on a real server.
+4. **File it and show the link.** Give a minimal reproduction, the expected and actual results, and the CUBRID, Rust and cubrid-sql-lint versions you used. Say that an AI agent found it, and specify whether the reproduction used a real server or an offline linter test; never claim both unless you ran both.
 
-Show a draft instead of filing when the person has not said yes, when you could not run CUBRID, or when the two runs differ. Mark what you did not run as "not verified". If nobody can answer, put the draft in your final report.
+Show a draft instead of filing when the person has not said yes, when you could not run a required CUBRID or offline check, or when the two runs differ. Mark what you did not run as "not verified". If nobody can answer, put the draft in your final report.
 
 - Worth an issue: a bug, documentation that does not match the real behavior, or something that works differently on a supported CUBRID version. Style preferences, guesses and general refactoring ideas are not.
 - When the cause is in CUBRID itself or in another project outside cubrid-lab, show the person a draft instead of filing it. Those projects have their own process.
@@ -65,15 +65,15 @@ Show a draft instead of filing when the person has not said yes, when you could 
 
 ## Verify before you claim
 
-"Reproduced", "fixed" and "works" need output from a real CUBRID in the current task. Reading the code or passing offline tests is not enough for a claim about database behavior.
+For a claim about database behavior, "reproduced", "fixed" and "works" need output from a real CUBRID in the current task; reading the code or passing offline tests is not enough. For a linter-only claim, give the actual offline test output and explicitly mark live CUBRID as not applicable.
 
 ### Check an issue
 
 Someone other than the finder should do this: another person, or an agent in a new session.
 
-1. **Use only what the issue says.** Run its reproduction on fresh tables. If you need a step that is not written there, note it.
-2. **Find where it goes wrong.** Run the statement with `make csql`. What CUBRID does decides what the linter should report. If the two differ, find out whether the parser read the statement wrongly or the rule is wrong.
-3. **Check what is expected.** Compare with this repository's documentation and with a supported CUBRID version. A documented limit is not a bug.
+1. **Use only what the issue says.** Run its reproduction on fresh tables if it depends on database behavior, or run its offline linter reproduction. If you need a step that is not written there, note it.
+2. **Find where it goes wrong.** For database behavior, run the statement with `make csql`. Compare the server result with the linter rule's documented purpose; lint rules may intentionally warn about valid SQL. For a linter-only defect, verify the parser or diagnostic result with a focused offline test.
+3. **Check what is expected.** Compare with this repository's documentation and, for database behavior, with a supported CUBRID version. A documented limit is not a bug.
 4. **Give one result:** reproduced, not reproduced, or not enough information, with the evidence below. Comment on the issue only if the person agreed. For an existing `good first issue`, give the result to the person instead.
 
 A maintainer decides what happens next. Do not close, relabel or prioritize the issue because of your result.
@@ -81,12 +81,12 @@ A maintainer decides what happens next. Do not close, relabel or prioritize the 
 ### Check a fix
 
 - Show that the new test fails without the fix and passes with it. Run both.
-- Show one statement that the rule must report and one that it must not, with what CUBRID does for each.
+- For a rule change, show one statement that the rule must report and one that it must not; check CUBRID for each where the rule depends on database behavior.
 - Run the cases next to the change again, not only the one from the issue.
 
 ### Evidence
 
-Give the commit, the exact commands, the output of `SELECT VERSION()`, the package versions, and the output of both runs. Copy the output as it is. You may cut it with `...`, and you must remove passwords and private data. For anything that you did not run, write "not verified" and why.
+Give the commit, the exact commands, the package versions, and the output of both runs. Include `SELECT VERSION()` output for a live check. Copy the output as it is. You may cut it with `...`, and you must remove passwords and private data. For anything that you did not run, write "not verified" and why.
 
 ### A separate server for checking
 
